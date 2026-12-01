@@ -8,7 +8,7 @@
   "scripts": {
     "start": "electron .",
     "test": "node test/data-check.js",
-    "package": "electron-packager . Meridian --platform=darwin --arch=arm64 --out=dist --overwrite --prune=true --ignore='^/(dist|test|scripts|\\.github|README\\.md|phone-preview\\.jpg|server\\.log)($|/)' && codesign --force --deep -s - dist/Meridian-darwin-arm64/Meridian.app",
+    "package": "electron-packager . Meridian --platform=darwin --arch=arm64 --out=dist --overwrite --prune=true --ignore='^/(dist|test|scripts|docs|\\.github|README\\.md|phone-preview\\.jpg|server\\.log)($|/)' && codesign --force --deep -s - dist/Meridian-darwin-arm64/Meridian.app",
     "update": "node scripts/update.mjs"
   },
   "devDependencies": {

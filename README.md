@@ -2,6 +2,8 @@
 
 A keyboard-driven market terminal for personal use: type a security and a function code, press Enter. Black screen, amber text, four panels.
 
+**Website:** https://hansenvalueinvesting.github.io/meridian-terminal/
+
 It uses free public data only, so quotes are delayed. It is a personal project, not affiliated with or endorsed by Bloomberg or any data provider, and nothing in it is investment advice.
 
 ## Install
