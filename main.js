@@ -57,6 +57,8 @@ app.whenReady().then(() => {
     { role: 'windowMenu' },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(tpl));
+  if (app.dock) { try { app.dock.setIcon(path.join(__dirname, 'renderer', 'icon.png')); } catch (e) { /* icon is optional */ } }
+  app.setAboutPanelOptions({ applicationName: 'Meridian', applicationVersion: app.getVersion(), copyright: 'Personal market terminal. Free public data; quotes are delayed.', iconPath: path.join(__dirname, 'renderer', 'icon.png') });
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });

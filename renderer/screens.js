@@ -444,7 +444,10 @@
       const rows = groups.flatMap(g => [el('tr', { class: 'grp' }, el('td', { colspan: 3, text: g.toUpperCase() + (g === 'Security' ? '  —  load a security first, or type it in front: AAPL GP' : '') })),
         ...window.M.ORDER.filter(f => f.group === g).map(f => el('tr', { class: 'click', onclick: () => { if (f.sec && !p.sec) { p.input.value = f.example; p.input.focus(); } else p.exec(['NI', 'ECST', 'SECF', 'COMP'].includes(f.code) ? f.example : f.code); } },
           el('td', { class: 'k', text: f.code + (f.alias && f.alias.length ? '  (' + f.alias.join(', ') + ')' : '') }), el('td', { class: 'w', text: f.title }), el('td', { class: 'e', text: 'e.g. ' + f.example })))]);
-      p.setBody([el('table', { class: 'help' }, rows),
+      const ver = el('span', { text: '' });
+      T.call('updateInfo').then(u => { if (u && u.current) ver.textContent = ' · version ' + u.current; }).catch(() => {});
+      p.setBody([el('div', { class: 'banner' }, el('img', { src: 'logo.svg', alt: '' }), el('div', null, el('div', { class: 'wm', text: 'MERIDIAN' }), el('div', { class: 'tag' }, 'Market terminal', ver))),
+        el('table', { class: 'help' }, rows),
         el('div', { class: 'note', text: 'Securities: AAPL · AAPL US EQUITY · BRK/B · SPX INDEX (INDU, CCMP, NDX, RTY, VIX, UKX, DAX, NKY, HSI…) · EURUSD CURNCY · JPY CURNCY · XBT CURNCY · CL1 COMDTY (CO1, NG1, GC1, SI1, HG1…) · foreign listings by exchange suffix: VOD.L, 7203.T, SAP.DE' }),
         el('div', { class: 'note', text: 'Keys: Enter = GO · Esc = back · a number + Enter picks a numbered option on the screen · Tab completes a suggestion · Up/Down recalls commands · PageUp/PageDown scroll · Cmd+1…4 switch panel · Cmd+G shows all four panels.' }),
         el('div', { class: 'note', text: 'A ticker that is also a function code (CF, ON, W…) loads as a security when followed by US or EQUITY: CF US EQUITY.' })]);

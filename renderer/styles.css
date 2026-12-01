@@ -102,3 +102,13 @@ html.web #status { height: calc(20px + env(safe-area-inset-bottom)); padding-bot
   .news td.tp { display: none; } .news td.t { width: 70px; white-space: normal; }
   td, th { padding: 1px 5px; }
 }
+
+/* ---------- branding ---------- */
+#top { justify-content: flex-start; } #clocks { margin-left: auto; }
+#brand { display: flex; align-items: center; gap: 7px; padding: 0 12px 0 8px; border-right: 1px solid var(--line); color: var(--amber); letter-spacing: 3px; font-weight: bold; font-size: 11px; white-space: nowrap; }
+#brand img { width: 15px; height: 15px; display: block; }
+.banner { display: flex; align-items: center; gap: 16px; padding: 10px 4px 14px; }
+.banner img { width: 46px; height: 46px; }
+.banner .wm { font-size: 26px; letter-spacing: 9px; color: var(--amber); font-weight: bold; line-height: 1.1; }
+.banner .tag { color: var(--grey); letter-spacing: 1px; margin-top: 3px; }
+@media (max-width: 760px) { #brand span { display: none; } #brand { padding: 0 8px; } .banner .wm { font-size: 20px; letter-spacing: 6px; } }
