@@ -24,7 +24,7 @@ function newer(a, b) { // is a newer than b
 
 // where the running app bundle is, and whether it can be replaced in place
 function bundle(app) {
-  if (!app.isPackaged) return { ok: false, why: 'This copy runs from source. Update it with: git pull, then npm install.' };
+  if (!app.isPackaged) return { ok: false, why: 'This copy was installed with git. Quit Meridian and run this in its folder:  npm run update' };
   const appPath = path.resolve(process.execPath, '..', '..', '..');
   if (!appPath.endsWith('.app')) return { ok: false, why: 'Could not find the app bundle to replace.' };
   if (appPath.includes('/AppTranslocation/')) return { ok: false, why: 'macOS is running this copy from a temporary location. Quit, move Meridian into the Applications folder, open it from there, then run UPDATE again.' };

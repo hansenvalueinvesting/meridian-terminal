@@ -4,23 +4,44 @@ A keyboard-driven market terminal for personal use: type a security and a functi
 
 It uses free public data only, so quotes are delayed. It is a personal project, not affiliated with or endorsed by Bloomberg or any data provider, and nothing in it is investment advice.
 
-## Install (Mac, Apple silicon)
+## Install
 
-Paste this into Terminal:
+You need a Mac and [Node.js](https://nodejs.org) 20 or newer. Everything runs on your own machine.
+
+**Get Meridian**
+
+    git clone https://github.com/hansenvalueinvesting/meridian-terminal.git
+    cd meridian-terminal
+    npm install
+
+**Start it**
+
+    npm start
+
+**Update later**
+
+    npm run update
+
+Your settings and watchlist are kept in a separate folder and are never touched. Meridian checks for a newer version when it starts and tells you in the status bar; `UPDATE` inside the app shows what changed.
+
+### Command list
+
+Run these in the `meridian-terminal` folder.
+
+| Command | What it does |
+|---|---|
+| `npm install` | Install Meridian, once, after downloading it |
+| `npm start` | Start Meridian |
+| `npm run update` | Update to the latest version. Quit and start Meridian again afterwards |
+| `npm run package` | Build a double-clickable `Meridian.app` in `dist/` |
+| `node server.js 7780` | Serve Meridian to browsers instead (phones, other computers) |
+| `npm test` | Check every data feed |
+
+### Without git or Node: the packaged app (Apple silicon)
 
     curl -fsSL https://raw.githubusercontent.com/hansenvalueinvesting/meridian-terminal/main/install.sh | bash
 
-It downloads the newest release, checks it against its published checksum, puts Meridian in your Applications folder and opens it. Read [install.sh](install.sh) first if you like to see what a script does before running it.
-
-### Manual download
-
-1. Get `Meridian-darwin-arm64.zip` from the [latest release](https://github.com/hansenvalueinvesting/meridian-terminal/releases/latest).
-2. Unzip it and move **Meridian** into your Applications folder.
-3. The app is not signed with an Apple developer certificate, so a copy downloaded in a browser is blocked on first launch. Open it once, then go to System Settings → Privacy & Security and choose **Open Anyway**.
-
-### Updates
-
-The app checks this repository for a newer release when it starts. When there is one, the status bar says so; type `UPDATE` and pick option 1. It downloads the release, checks it against the published SHA-256 checksum, replaces the app and restarts it. The app must be in a folder you can write to (Applications is fine).
+This downloads the newest release, checks it against its published checksum, puts Meridian in your Applications folder and opens it. You can also get `Meridian-darwin-arm64.zip` from the [latest release](https://github.com/hansenvalueinvesting/meridian-terminal/releases/latest) by hand; a copy downloaded in a browser is blocked on first launch until you choose **Open Anyway** in System Settings → Privacy & Security. The packaged app updates itself: type `UPDATE` and pick option 1.
 
 ## Functions
 
@@ -51,12 +72,7 @@ Keys: Esc = back · a number + Enter picks a numbered option · Cmd+1…4 switch
 
 Settings and cached filings are kept in `~/Library/Application Support/Meridian`.
 
-## Run from source
-
-    npm install
-    npm start          # desktop app
-    npm run package    # build dist/Meridian-darwin-arm64/Meridian.app
-    npm test           # check every data feed
+## More
 
 ### Web mode (phones, other computers)
 
