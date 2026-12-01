@@ -11,6 +11,7 @@ const ENDPOINT = 'https://uhnvmozjjjgpgaltsbwz.supabase.co/rest/v1/rpc';
 const KEY = 'sb_publishable_0GmClbONuhRyEoH588ArXQ__IxXW3YS';
 const MAX_PER_REPORT = 5000;
 const REPORT_EVERY_MS = 5 * 60 * 1000;
+const REPORT_SOON_MS = 10 * 1000;
 const FIRST_REPORT_AFTER_MS = 15 * 1000;
 const TIMEOUT_MS = 5000;
 
@@ -23,12 +24,16 @@ class Stats {
     try { const s = JSON.parse(fs.readFileSync(this.file, 'utf8')); if (s.pending > 0) this.pending = Math.floor(s.pending); this.installReported = s.installReported === true; } catch (e) { /* first run */ }
   }
   get enabled() { return !this.disabled && !this.isOff(); }
-  count() { if (!this.enabled) return; this.pending++; this.save(); }
+  count() {
+    if (!this.enabled) return; this.pending++; this.save();
+    // report shortly after the last command, so the total does not depend on a slow timer or a clean quit
+    clearTimeout(this.soon); this.soon = setTimeout(() => this.flush(), REPORT_SOON_MS);
+  }
   start() {
     const first = setTimeout(() => this.flush(), FIRST_REPORT_AFTER_MS), regular = setInterval(() => this.flush(), REPORT_EVERY_MS);
-    first.unref(); regular.unref(); this.timers.push(first, regular);
+    this.timers.push(first, regular);
   }
-  async stop() { for (const t of this.timers) clearTimeout(t); this.timers = []; await this.flush(); }
+  async stop() { for (const t of this.timers) clearTimeout(t); clearTimeout(this.soon); this.timers = []; await this.flush(); }
   // Failures are silent: Meridian Terminal works the same offline, and the count waits for the next attempt.
   flush() {
     if (!this.enabled || (this.pending === 0 && this.installReported)) return this.sending || Promise.resolve();
