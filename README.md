@@ -75,3 +75,7 @@ Settings and cached filings are kept in `~/Library/Application Support/Meridian`
     node server.js 7780
 
 serves the same terminal to browsers, with a phone layout. The first start writes an access key to `~/Library/Application Support/Meridian/server-key`; open `http://<host>:7780/?k=<key>` once per device. Keep it on a private network.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
