@@ -37,12 +37,6 @@ Run these in the `meridian-terminal` folder.
 | `node server.js 7780` | Serve Meridian to browsers instead (phones, other computers) |
 | `npm test` | Check every data feed |
 
-### Without git or Node: the packaged app (Apple silicon)
-
-    curl -fsSL https://raw.githubusercontent.com/hansenvalueinvesting/meridian-terminal/main/install.sh | bash
-
-This downloads the newest release, checks it against its published checksum, puts Meridian in your Applications folder and opens it. You can also get `Meridian-darwin-arm64.zip` from the [latest release](https://github.com/hansenvalueinvesting/meridian-terminal/releases/latest) by hand; a copy downloaded in a browser is blocked on first launch until you choose **Open Anyway** in System Settings → Privacy & Security. The packaged app updates itself: type `UPDATE` and pick option 1.
-
 ## Functions
 
 | Type | What you get |
