@@ -1,0 +1,460 @@
+// Screens (functions). Each registers a code the command line understands.
+(function () {
+  const { T, el, F, span, chg, register, fromSymbol } = window.M;
+  const C = Charts.COLORS;
+  const put = (node, ...kids) => node.replaceChildren(...kids.flat(9).filter(k => k != null && k !== false));
+  const RANGES = ['1D', '5D', '1M', '3M', '6M', 'YTD', '1Y', '5Y', 'MAX'];
+  const box = (title, right, ...kids) => el('div', { class: 'box' }, el('h4', null, span('', title), right ? span('g', right) : null), el('div', { class: 'in' }, ...kids));
+  const kv = rows => el('table', { class: 'kv' }, rows.filter(Boolean).map(([k, v]) => el('tr', null, el('td', { text: k }), el('td', null, v))));
+  const sma = (vals, n) => vals.map((_, i) => (i + 1 >= n ? vals.slice(i + 1 - n, i + 1).reduce((a, b) => a + b, 0) / n : null));
+  const openSec = (p, sym, fn = 'DES') => { p.setSec(fromSymbol(sym)); p.exec(fn); };
+  const sparkCell = (values, base) => { const c = el('canvas', { class: 'sparkc' }); requestAnimationFrame(() => Charts.sparkline(c, values, base)); return el('td', null, c); };
+
+  // ================= security: DES =================
+  register({
+    code: 'DES', title: 'Security Description', group: 'Security', sec: true, example: 'AAPL DES',
+    async run(p, ctx) {
+      const s = ctx.sec.symbol;
+      const [q, perf, ch] = await Promise.all([T.call('quote', s), T.call('performance', s).catch(() => ({})), T.call('chart', s, '1Y').catch(() => null)]);
+      let prof = null, ks = null, note = null;
+      if (ctx.sec.kind === 'equity') {
+        [prof, ks] = await Promise.all([
+          T.call('profile', s).catch(e => { note = e.message; return null; }),
+          T.call('keyStats', s).catch(e => { note = note || e.message; return null; }),
+        ]);
+      }
+      if (!ctx.ok()) return;
+      p.setOptions([
+        { label: 'GP Chart', run: () => p.exec('GP') }, { label: 'GIP Intraday', run: () => p.exec('GIP') }, { label: 'HP Prices', run: () => p.exec('HP') },
+        ...(ctx.sec.kind === 'equity' ? [{ label: 'FA Financials', run: () => p.exec('FA') }, { label: 'CF Filings', run: () => p.exec('CF') }] : []),
+        { label: 'CN News', run: () => p.exec('CN') },
+      ]);
+      const pos52 = q.high52 > q.low52 ? Math.max(0, Math.min(100, (q.price - q.low52) / (q.high52 - q.low52) * 100)) : 50;
+      const head = el('div', { style: 'display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:8px;gap:20px' },
+        el('div', null, el('div', { class: 'name', text: (prof && prof.name) || q.name }), el('div', { class: 'g', text: [q.exchange, q.currency, q.type, prof && prof.industry].filter(Boolean).join(' · ') })),
+        el('div', { style: 'text-align:right' }, el('span', { class: 'big', text: F.price(q.price, q) }), ' ', el('span', { class: F.cls(q.change), style: 'font-size:15px', text: `${F.signed(q.change, q.type === 'CURRENCY' ? 4 : 2)}  ${F.pct(q.changePct)}` }),
+          el('div', { class: 'g', text: `As of ${F.local(q.time)} local · delayed` })));
+
+      const trading = kv([
+        ['Previous Close', F.price(q.prevClose, q)], ['Open', F.price(q.open, q)], ['Day Range', `${F.price(q.low, q)} - ${F.price(q.high, q)}`],
+        ['52 Week Range', el('span', null, `${F.price(q.low52, q)} - ${F.price(q.high52, q)}`, el('div', { class: 'range52' }, el('i', { style: `left:${pos52}%` })))],
+        q.volume ? ['Volume', F.big(q.volume)] : null, perf.avgVol3m ? ['Avg Volume (3M)', F.big(perf.avgVol3m)] : null,
+        perf.sma50 ? ['50 Day Average', chg(q.price - perf.sma50, F.price(perf.sma50, q))] : null, perf.sma200 ? ['200 Day Average', chg(q.price - perf.sma200, F.price(perf.sma200, q))] : null,
+        perf.vol1y ? ['Volatility (1Y, ann.)', F.num(perf.vol1y, 1) + '%'] : null,
+      ]);
+      const ret = el('table', null, el('tr', null, ['5D', '1M', '3M', '6M', 'YTD', '1Y', '3Y', '5Y'].map(h => el('th', { text: h }))),
+        el('tr', null, [perf.r5d, perf.r1m, perf.r3m, perf.r6m, perf.rytd, perf.r1y, perf.r3y, perf.r5y].map(v => el('td', null, chg(v, F.pct(v, 1))))));
+
+      const chartHost = el('div', { class: 'chart-host', style: 'height:230px;flex:none' });
+      const left = [box('Price · 1 Year', q.currency, chartHost), box('Total Price Return', null, ret)];
+      const right = [box('Trading', null, trading)];
+
+      if (ks) {
+        const mcap = ks.shares > 1e6 && q.price ? ks.shares * q.price : null;
+        const ev = mcap != null ? mcap + (ks.debt || 0) - (ks.cash || 0) - (ks.stInv || 0) : null;
+        const ratio = (a, b, dec = 1) => (a != null && b ? (b > 0 ? F.num(a / b, dec) + 'x' : 'n.m.') : '--');
+        right.push(box('Valuation', 'TTM · price × diluted shares', kv([
+          ['Market Cap', F.big(mcap)], ['Enterprise Value', F.big(ev)], ['P/E', q.price && ks.epsTTM > 0 ? F.num(q.price / ks.epsTTM, 1) + 'x' : ks.epsTTM != null ? 'n.m.' : '--'],
+          ['EV / EBIT', ratio(ev, ks.opIncomeTTM)], ['Price / Sales', ratio(mcap, ks.revenueTTM)], ['Price / Book', ratio(mcap, ks.equity)],
+          ['FCF Yield', mcap && ks.fcfTTM != null ? F.num(ks.fcfTTM / mcap * 100, 1) + '%' : '--'], ['Dividend Yield', perf.divTTM && q.price ? F.num(perf.divTTM / q.price * 100, 2) + '%' : '0.00%'],
+          ['EPS (diluted)', F.num(ks.epsTTM)], ['Shares Out (diluted)', F.big(ks.shares)],
+        ])));
+        right.push(box('Profitability', `FY ending ${F.isoDate(ks.fiscalPeriod)}`, kv([
+          ['Revenue', F.big(ks.revenueTTM)], ['Net Income', F.big(ks.netIncomeTTM)], ['Free Cash Flow', F.big(ks.fcfTTM)],
+          ['Gross Margin', ks.grossMargin != null ? F.num(ks.grossMargin, 1) + '%' : '--'], ['Operating Margin', ks.opMargin != null ? F.num(ks.opMargin, 1) + '%' : '--'], ['Net Margin', ks.netMargin != null ? F.num(ks.netMargin, 1) + '%' : '--'],
+          ['Return on Equity', ks.roe != null ? F.num(ks.roe, 1) + '%' : '--'], ['Revenue Growth (FY)', chg(ks.revGrowth, F.pct(ks.revGrowth, 1))], ['EPS Growth (FY)', chg(ks.epsGrowth, F.pct(ks.epsGrowth, 1))],
+        ])));
+        const a = ks.annual;
+        left.push(box('Annual Results', 'USD millions, EPS in USD', el('table', null,
+          el('tr', null, el('th', { class: 'l', text: 'Fiscal year end' }), a.periods.map(x => el('th', { text: F.isoDate(x) }))),
+          el('tr', null, el('td', { class: 'lab', text: 'Revenue' }), a.revenue.map(v => el('td', { text: v == null ? '--' : F.num(v / 1e6, 0) }))),
+          el('tr', null, el('td', { class: 'lab', text: 'Net Income' }), a.netIncome.map(v => el('td', null, v == null ? '--' : span(v < 0 ? 'down' : 'w', F.num(v / 1e6, 0))))),
+          el('tr', null, el('td', { class: 'lab', text: 'EPS Diluted' }), a.eps.map(v => el('td', { text: v == null ? '--' : F.num(v) }))))));
+      }
+      if (prof) {
+        left.push(box('Company', `SEC CIK ${+prof.cik}`, kv([
+          ['Industry (SIC)', `${prof.industry || '--'} (${prof.sic || ''})`], ['Sector group', prof.sector || '--'], ['Listed on', (prof.exchanges || []).filter(Boolean).join(', ') || '--'],
+          ['Tickers', (prof.tickers || []).join(', ')], ['Incorporated', prof.stateInc || '--'], ['Fiscal Year End', prof.fiscalYearEnd ? `${prof.fiscalYearEnd.slice(2)}/${prof.fiscalYearEnd.slice(0, 2)} (day/month)` : '--'],
+          ['Address', prof.address || '--'], ['Phone', prof.phone || '--'], prof.website ? ['Website', span('b', prof.website)] : null,
+          prof.formerNames.length ? ['Former names', prof.formerNames.slice(0, 3).join('; ')] : null,
+        ])));
+      }
+      const kids = [head, el('div', { class: 'cols c2' }, el('div', { class: 'cols' }, left), el('div', { class: 'cols', style: 'align-content:start' }, right))];
+      if (note) kids.push(el('div', { class: 'note', text: 'Fundamentals not shown: ' + note }));
+      p.setBody(kids);
+      if (ch) p.chart(chartHost, { mode: 'line', bars: ch.bars, gmtoffset: ch.gmtoffset, lineColor: C.amber });
+      p.message(`${ctx.sec.display} loaded`);
+    },
+  });
+
+  // ================= security: GP / GIP =================
+  async function priceChart(p, ctx, defRange) {
+    const s = ctx.sec.symbol; const up = ctx.args.map(a => a.toUpperCase());
+    const range = up.find(a => RANGES.includes(a)) || defRange;
+    p.pref = p.pref || { candle: false, ma: true };
+    if (up.includes('CANDLE')) p.pref.candle = true; if (up.includes('LINE')) p.pref.candle = false;
+    if (up.includes('MA')) p.pref.ma = !p.pref.ma;
+    const d = await T.call('chart', s, range);
+    if (!ctx.ok()) return;
+    if (!d.bars.length) throw new Error(`No price history for ${ctx.sec.display} over ${range}`);
+    const code = p.titleEl.querySelector('b').textContent;
+    p.setOptions([
+      ...RANGES.map(r => ({ label: r, on: r === range, run: () => p.exec(`${code === 'GIP' && r !== '1D' ? 'GP' : code} ${r}`, { push: false }) })),
+      { label: p.pref.candle ? 'Line' : 'Candles', run: () => p.exec(`${code} ${range} ${p.pref.candle ? 'LINE' : 'CANDLE'}`, { push: false }) },
+      { label: 'Mov Avgs', on: p.pref.ma && !d.intraday, run: () => p.exec(`${code} ${range} MA`, { push: false }) },
+    ]);
+    const closes = d.bars.map(b => b.c); const n = closes.length;
+    const base = d.intraday && range === '1D' && d.prevClose ? d.prevClose : d.bars[0].c;
+    const hi = Math.max(...d.bars.map(b => b.h)), lo = Math.min(...d.bars.map(b => b.l));
+    const overlays = [];
+    if (p.pref.ma && !d.intraday && n >= 30) {
+      const [a, b] = n >= 210 ? [50, 200] : [20, 50];
+      overlays.push({ name: `SMA${a}`, color: C.amber, values: sma(closes, a) }); if (n > b) overlays.push({ name: `SMA${b}`, color: '#4aa8ff', values: sma(closes, b) });
+    }
+    const readout = el('div', { class: 'readout' });
+    const dec = d.type === 'CURRENCY' ? 4 : 2;
+    const paint = i => {
+      const b = d.bars[i < 0 ? n - 1 : i]; const prev = i > 0 ? d.bars[i - 1].c : (i === 0 ? base : (n > 1 ? d.bars[n - 2].c : base));
+      const item = (k, v, cls) => el('span', null, k + ' ', el('b', { class: cls || '', text: v }));
+      put(readout, 
+        item(i < 0 ? 'Last' : F.date(b.t + d.gmtoffset * 1000) + (d.intraday ? ' ' + F.clock(b.t, d.gmtoffset) : ''), ''),
+        item('O', F.num(b.o, dec)), item('H', F.num(b.h, dec)), item('L', F.num(b.l, dec)), item('C', F.num(b.c, dec)),
+        item('Chg', `${F.signed(b.c - prev, dec)} (${F.pct((b.c / prev - 1) * 100)})`, F.cls(b.c - prev)), b.v ? item('Vol', F.big(b.v)) : null,
+        ...overlays.map(o => { const v = o.values[i < 0 ? n - 1 : i]; return el('span', { style: `color:${o.color}`, text: `${o.name} ${v == null ? '--' : F.num(v, dec)}` }); }));
+    };
+    const lastC = closes[n - 1];
+    const summary = el('div', { class: 'readout' },
+      el('span', null, d.name + ' ', el('b', { text: F.num(lastC, dec) })), el('span', null, `${range} change `, el('b', { class: F.cls(lastC - base), text: `${F.signed(lastC - base, dec)} (${F.pct((lastC / base - 1) * 100)})` })),
+      el('span', null, 'High ', el('b', { text: F.num(hi, dec) })), el('span', null, 'Low ', el('b', { text: F.num(lo, dec) })), el('span', null, 'Avg ', el('b', { text: F.num(closes.reduce((a, b) => a + b, 0) / n, dec) })),
+      el('span', { class: 'g', text: `${d.exchange || ''} · ${d.currency || ''} · ${d.interval} bars · delayed` }));
+    const host = el('div', { class: 'chart-host' });
+    p.setBody([summary, readout, host], true);
+    paint(-1);
+    p.chart(host, { mode: p.pref.candle ? 'candle' : 'line', bars: d.bars, intraday: d.intraday, gmtoffset: d.gmtoffset, prevClose: range === '1D' ? d.prevClose : null, volume: true, overlays, onHover: paint });
+    if (d.intraday) p.every(60000, () => p.exec(p.current, { push: false }));
+  }
+  register({ code: 'GP', title: 'Price Graph', group: 'Security', sec: true, example: 'AAPL GP 5Y', run: (p, ctx) => priceChart(p, ctx, '1Y') });
+  register({ code: 'GIP', title: 'Intraday Price Graph', group: 'Security', sec: true, example: 'SPX INDEX GIP', run: (p, ctx) => priceChart(p, ctx, '1D') });
+
+  // ================= security: HP =================
+  register({
+    code: 'HP', title: 'Historical Price Table', group: 'Security', sec: true, example: 'AAPL HP 3M',
+    async run(p, ctx) {
+      const opts = ['1M', '3M', '6M', '1Y', '5Y'];
+      const range = ctx.args.find(a => opts.includes(a)) || '3M';
+      const d = await T.call('chart', ctx.sec.symbol, range);
+      if (!ctx.ok()) return;
+      p.setOptions(opts.map(r => ({ label: r, on: r === range, run: () => ctx.redo(r) })));
+      const dec = d.type === 'CURRENCY' ? 4 : 2; const b = d.bars; const closes = b.map(x => x.c);
+      const rows = [];
+      for (let i = b.length - 1; i >= 0; i--) {
+        const prev = i > 0 ? b[i - 1].c : null; const net = prev != null ? b[i].c - prev : null;
+        rows.push(el('tr', null, el('td', { class: 'l', text: F.date(b[i].t + d.gmtoffset * 1000) }), el('td', { text: F.num(b[i].o, dec) }), el('td', { text: F.num(b[i].h, dec) }), el('td', { text: F.num(b[i].l, dec) }), el('td', { class: 'y', text: F.num(b[i].c, dec) }),
+          el('td', null, chg(net, F.signed(net, dec))), el('td', null, chg(net, prev ? F.pct(net / prev * 100) : '--')), el('td', { text: b[i].v ? F.num(b[i].v, 0) : '--' })));
+      }
+      p.setBody([
+        el('div', { class: 'readout' }, el('span', null, d.name + ' · ' + d.interval + ' bars'), el('span', null, 'High ', el('b', { text: F.num(Math.max(...b.map(x => x.h)), dec) })), el('span', null, 'Low ', el('b', { text: F.num(Math.min(...b.map(x => x.l)), dec) })),
+          el('span', null, 'Average ', el('b', { text: F.num(closes.reduce((x, y) => x + y, 0) / closes.length, dec) })), el('span', null, 'Net ', el('b', { class: F.cls(closes[closes.length - 1] - closes[0]), text: F.pct((closes[closes.length - 1] / closes[0] - 1) * 100) }))),
+        el('table', null, el('tr', null, el('th', { class: 'l', text: 'Date' }), ['Open', 'High', 'Low', 'Close', 'Net Chg', '% Chg', 'Volume'].map(h => el('th', { text: h }))), rows),
+      ]);
+    },
+  });
+
+  // ================= security: FA =================
+  const FA_TABS = [['IS', 'Income'], ['BS', 'Balance Sheet'], ['CF', 'Cash Flow'], ['RATIOS', 'Ratios']];
+  register({
+    code: 'FA', title: 'Financial Analysis', group: 'Security', sec: true, example: 'MSFT FA', alias: ['FIN'],
+    async run(p, ctx) {
+      if (ctx.sec.kind !== 'equity') throw new Error('FA covers companies that file with the SEC; ' + ctx.sec.display + ' has no financial statements');
+      const tab = ctx.args.find(a => FA_TABS.some(t => t[0] === a)) || 'IS'; const per = ctx.args.includes('Q') ? 'Q' : 'A';
+      const d = await T.call('financials', ctx.sec.symbol, per);
+      if (!ctx.ok()) return;
+      p.setOptions([...FA_TABS.map(([k, label]) => ({ label, on: k === tab, run: () => ctx.redo(`${k} ${per}`) })),
+        { label: 'Annual', on: per === 'A', run: () => ctx.redo(`${tab} A`) }, { label: 'Quarterly', on: per === 'Q', run: () => ctx.redo(`${tab} Q`) }]);
+      const rowsData = d[tab].filter(r => r.values.some(v => v != null));
+      const kind = r => (tab === 'RATIOS' ? 'ratio' : /EPS|\/ Share/.test(r.label) ? 'ps' : 'mm');
+      const fmt = (r, v) => (v == null ? '--' : kind(r) === 'mm' ? F.num(v / 1e6, 0) : F.num(v, kind(r) === 'ratio' && Math.abs(v) >= 100 ? 0 : 2));
+      const headLab = e => (per === 'A' ? 'FY ' + e.slice(0, 4) : `${['Mar', 'Jun', 'Sep', 'Dec'][Math.min(3, Math.floor((+e.slice(5, 7) - 1) / 3))]} ${e.slice(2, 4)}`);
+      const canvas = el('canvas', { style: 'width:100%;height:150px;display:block' }); const chartTitle = span('', '');
+      let sel = 0; const trs = [];
+      const pick = k => {
+        sel = k; trs.forEach((tr, i) => tr.classList.toggle('sel', i === k)); const r = rowsData[k]; chartTitle.textContent = r.label + (kind(r) === 'mm' ? ' (USD millions)' : '');
+        Charts.bars(canvas, d.periods.map(headLab), r.values.map(v => (v == null ? null : kind(r) === 'mm' ? v / 1e6 : v)), { fmt: v => (kind(r) === 'mm' ? F.big(v * 1e6, 0) : F.num(v, 1)) });
+      };
+      rowsData.forEach((r, k) => trs.push(el('tr', { class: 'click', onclick: () => pick(k) }, el('td', { class: 'lab', text: r.label }),
+        r.values.map(v => el('td', null, v == null ? span('g', '--') : span(v < 0 ? 'down' : 'w', fmt(r, v)))))));
+      const table = el('table', null, el('tr', null, el('th', { class: 'l', text: `${d.entity} · ${tab === 'RATIOS' ? 'ratios' : 'USD millions except per share'}` }), d.periods.map(e => el('th', { title: e, text: headLab(e) }))),
+        el('tr', null, el('td', { class: 'lab g', text: 'Period end' }), d.periods.map(e => el('td', { class: 'g', text: F.isoDate(e) }))), trs);
+      p.setBody([el('div', { style: 'flex:1;overflow:auto;min-height:0' }, table), el('div', { class: 'box', style: 'flex:none;margin-top:6px' }, el('h4', null, chartTitle, span('g', 'click a row to chart it')), canvas)], true);
+      if (!rowsData.length) throw new Error('No statement data found for this filer');
+      requestAnimationFrame(() => pick(0));
+      const ro = new ResizeObserver(() => pick(sel)); ro.observe(canvas); p.onCleanup(() => ro.disconnect());
+      p.message('Source: SEC EDGAR XBRL company facts (as reported; Q4 derived from the annual figure)');
+    },
+  });
+
+  // ================= security: CF =================
+  const CF_FILTERS = [['ALL', 'All', null], ['PERIODIC', '10-K / 10-Q', ['10-K', '10-Q', '20-F', '40-F']], ['8K', '8-K', ['8-K', '6-K']], ['PROXY', 'Proxy', ['DEF', 'DEFA', 'PRE 14']], ['INSIDER', 'Insider (3/4/5)', ['3', '4', '5']], ['OWN', '13D / 13G', ['SC 13', 'SCHEDULE 13']]];
+  register({
+    code: 'CF', title: 'Company Filings', group: 'Security', sec: true, example: 'TSLA CF',
+    async run(p, ctx) {
+      const key = ctx.args[0] && CF_FILTERS.some(f => f[0] === ctx.args[0]) ? ctx.args[0] : 'ALL'; const flt = CF_FILTERS.find(f => f[0] === key);
+      const d = await T.call('filings', ctx.sec.symbol, key === 'INSIDER' ? null : flt[2]);
+      if (!ctx.ok()) return;
+      let list = d.filings; if (key === 'INSIDER') list = list.filter(f => ['3', '4', '5', '3/A', '4/A', '5/A'].includes(f.form));
+      p.setOptions(CF_FILTERS.map(f => ({ label: f[1], on: f[0] === key, run: () => ctx.redo(f[0]) })));
+      p.setBody(el('table', null, el('tr', null, el('th', { class: 'l', text: 'Filed' }), el('th', { class: 'l', text: 'Form' }), el('th', { class: 'l', text: 'Period' }), el('th', { class: 'l', text: `Description · ${d.name}` })),
+        list.map(f => el('tr', { class: 'click', onclick: () => T.open(f.url) }, el('td', { class: 'l', text: F.isoDate(f.date) }), el('td', { class: 'l y', text: f.form }), el('td', { class: 'l g', text: f.period ? F.isoDate(f.period) : '' }), el('td', { class: 'l', text: (f.desc || f.form) + (f.items ? `  [items ${f.items}]` : '') }))),
+        list.length ? null : el('tr', null, el('td', { class: 'l g', colspan: 4, text: 'No filings of this type among the most recent filings' }))));
+      p.message('Click a filing to open it on sec.gov in your browser');
+    },
+  });
+
+  // ================= news =================
+  function newsTable(p, items) {
+    if (!items.length) return el('div', { class: 'note', text: 'No stories found' });
+    return el('table', { class: 'news' }, items.map((n, k) => el('tr', { class: 'click', onclick: () => T.open(n.link) },
+      el('td', { class: 'n', text: String(k + 1) }), el('td', { class: 't', text: n.time ? F.local(n.time) : '' }), el('td', { class: 's', text: n.source }), el('td', { class: 'w', text: n.title }))));
+  }
+  const TOPICS = [['TOP', 'Business'], ['WORLD', 'World'], ['TECH', 'Technology'], ['US', 'US'], ['SCIENCE', 'Science']];
+  register({
+    code: 'TOP', title: 'Top News', group: 'News', alias: ['N'], example: 'TOP',
+    async run(p, ctx) {
+      const topic = TOPICS.some(t => t[0] === ctx.args[0]) ? ctx.args[0] : 'TOP';
+      const load = async () => { const items = await T.call('news', { topic }); if (!ctx.ok()) return; p.setBody(newsTable(p, items)); p.message(`${items.length} stories · updated ${F.local(Date.now())} · click to open in your browser`); };
+      p.setOptions(TOPICS.map(t => ({ label: t[1], on: t[0] === topic, run: () => ctx.redo(t[0]) })));
+      await load(); p.every(180000, load);
+    },
+  });
+  register({
+    code: 'NI', title: 'News Search', group: 'News', example: 'NI FEDERAL RESERVE',
+    async run(p, ctx) {
+      if (!ctx.args.length) throw new Error('NI needs words to search for. Example: NI FEDERAL RESERVE');
+      const items = await T.call('news', { query: ctx.args.join(' ').toLowerCase() }); if (!ctx.ok()) return;
+      p.setBody(newsTable(p, items)); p.message(`${items.length} stories for "${ctx.args.join(' ')}" from the last 14 days`);
+    },
+  });
+  register({
+    code: 'CN', title: 'Company News', group: 'Security', sec: true, example: 'NVDA CN',
+    async run(p, ctx) {
+      const q = await T.call('quote', ctx.sec.symbol).catch(() => null);
+      const tick = ctx.sec.display.split(' ')[0];
+      const name = q && q.name ? q.name.replace(/,? (Inc\.?|Corporation|Corp\.?|Incorporated|Company|plc|Ltd\.?|Holdings|N\.V\.|S\.A\.)$/i, '') : tick;
+      const query = ctx.sec.kind === 'equity' ? `"${name}" OR "${tick} stock"` : name;
+      const items = await T.call('news', { query }); if (!ctx.ok()) return;
+      p.setBody(newsTable(p, items)); p.message(`${items.length} stories about ${name} from the last 14 days`);
+    },
+  });
+
+  // ================= boards =================
+  async function board(p, ctx, groups, dec) {
+    const syms = groups.flatMap(g => g.rows.map(r => r[1]));
+    const tbody = el('tbody');
+    const table = el('table', null, el('thead', null, el('tr', null, el('th', { class: 'l', text: 'Name' }), ['Last', 'Net Chg', '% Chg', 'Today', 'Day Low', 'Day High', '52W Low', '52W High', 'Time'].map(h => el('th', { text: h })))), tbody);
+    const sparks = {};
+    const paint = qs => {
+      const by = Object.fromEntries(qs.map(q => [q.symbol.toUpperCase(), q]));
+      put(tbody, ...groups.flatMap(g => [el('tr', { class: 'grp' }, el('td', { colspan: 10, text: g.name })),
+        ...g.rows.map(([label, sym]) => {
+          const q = by[sym.toUpperCase()] || {};
+          if (q.error || q.price == null) return el('tr', null, el('td', { class: 'lab', text: label }), el('td', { class: 'l g', colspan: 9, text: q.error || 'no data' }));
+          const d = dec != null ? dec : (q.type === 'CURRENCY' ? (q.price >= 50 ? 2 : 4) : 2); const sp = sparks[sym];
+          return el('tr', { class: 'click', onclick: () => openSec(p, sym, 'GP') }, el('td', { class: 'lab', text: label }), el('td', { class: 'y', text: F.num(q.price, d) }), el('td', null, chg(q.change, F.signed(q.change, d))), el('td', null, chg(q.changePct, F.pct(q.changePct))),
+            sp ? sparkCell(sp.points, sp.prevClose) : el('td'), el('td', { text: q.low ? F.num(q.low, d) : '--' }), el('td', { text: q.high ? F.num(q.high, d) : '--' }), el('td', { class: 'g', text: q.low52 ? F.num(q.low52, d) : '--' }), el('td', { class: 'g', text: F.num(q.high52, d) }), el('td', { class: 'g', text: F.clock(q.time, q.gmtoffset) }));
+        })]));
+    };
+    const load = async () => { const qs = await T.call('quotes', syms); if (!ctx.ok()) return; paint(qs); p.message(`Updated ${F.local(Date.now())} · delayed quotes, times are exchange local · click a row for its chart`); return qs; };
+    p.setBody(table);
+    const first = await load();
+    Promise.all(syms.map(s => T.call('spark', s).then(r => { sparks[s] = r; }).catch(() => {}))).then(() => { if (ctx.ok() && first) paint(first); });
+    p.every(60000, load);
+  }
+  const WEI = [
+    { name: 'AMERICAS', rows: [['S&P 500', '^GSPC'], ['Dow Jones Industrial', '^DJI'], ['Nasdaq Composite', '^IXIC'], ['Nasdaq 100', '^NDX'], ['Russell 2000', '^RUT'], ['CBOE Volatility (VIX)', '^VIX'], ['S&P/TSX Composite', '^GSPTSE'], ['Bovespa', '^BVSP'], ['IPC Mexico', '^MXX']] },
+    { name: 'EUROPE, MIDDLE EAST & AFRICA', rows: [['Euro Stoxx 50', '^STOXX50E'], ['FTSE 100', '^FTSE'], ['DAX', '^GDAXI'], ['CAC 40', '^FCHI'], ['IBEX 35', '^IBEX'], ['FTSE MIB', 'FTSEMIB.MI'], ['SMI', '^SSMI'], ['AEX', '^AEX']] },
+    { name: 'ASIA / PACIFIC', rows: [['Nikkei 225', '^N225'], ['Hang Seng', '^HSI'], ['Shanghai Composite', '000001.SS'], ['KOSPI', '^KS11'], ['S&P/ASX 200', '^AXJO'], ['Nifty 50', '^NSEI'], ['Taiwan Weighted', '^TWII'], ['Straits Times', '^STI']] },
+  ];
+  register({ code: 'WEI', title: 'World Equity Indices', group: 'Markets', example: 'WEI', run: (p, ctx) => board(p, ctx, WEI, 2) });
+  const GLCO = [
+    { name: 'ENERGY', rows: [['WTI Crude Oil', 'CL=F'], ['Brent Crude Oil', 'BZ=F'], ['Natural Gas', 'NG=F'], ['RBOB Gasoline', 'RB=F'], ['Heating Oil', 'HO=F']] },
+    { name: 'METALS', rows: [['Gold', 'GC=F'], ['Silver', 'SI=F'], ['Copper', 'HG=F'], ['Platinum', 'PL=F'], ['Palladium', 'PA=F']] },
+    { name: 'AGRICULTURE', rows: [['Corn', 'ZC=F'], ['Wheat', 'ZW=F'], ['Soybeans', 'ZS=F'], ['Coffee', 'KC=F'], ['Sugar', 'SB=F'], ['Cotton', 'CT=F'], ['Live Cattle', 'LE=F']] },
+  ];
+  register({ code: 'GLCO', title: 'Global Commodity Prices', group: 'Markets', alias: ['CMDTY', 'CMD'], example: 'GLCO', run: (p, ctx) => board(p, ctx, GLCO) });
+  const FXM = ['USD', 'EUR', 'JPY', 'GBP', 'CHF', 'CAD', 'AUD'];
+  const FXB = [
+    { name: 'MAJORS', rows: [['EUR/USD', 'EURUSD=X'], ['USD/JPY', 'USDJPY=X'], ['GBP/USD', 'GBPUSD=X'], ['USD/CHF', 'USDCHF=X'], ['USD/CAD', 'USDCAD=X'], ['AUD/USD', 'AUDUSD=X'], ['NZD/USD', 'NZDUSD=X'], ['US Dollar Index', 'DX-Y.NYB']] },
+    { name: 'ASIA & EMERGING', rows: [['USD/CNY', 'USDCNY=X'], ['USD/HKD', 'USDHKD=X'], ['USD/SGD', 'USDSGD=X'], ['USD/INR', 'USDINR=X'], ['USD/KRW', 'KRW=X'], ['USD/MXN', 'USDMXN=X'], ['USD/BRL', 'USDBRL=X'], ['USD/ZAR', 'USDZAR=X']] },
+    { name: 'CRYPTO', rows: [['Bitcoin', 'BTC-USD'], ['Ethereum', 'ETH-USD'], ['Solana', 'SOL-USD']] },
+  ];
+  register({
+    code: 'FXC', title: 'Currency Rates', group: 'Markets', alias: ['FX'], example: 'FXC',
+    async run(p, ctx) {
+      const host = el('div'); const matrixHost = el('div', { style: 'margin-top:10px' });
+      const fake = { setBody: n => put(host, n), message: (...a) => p.message(...a), every: (...a) => p.every(...a), setSec: s => p.setSec(s), exec: (...a) => p.exec(...a) };
+      p.setBody([host, matrixHost]);
+      const matrix = async () => {
+        const qs = await T.call('quotes', FXM.slice(1).map(c => `USD${c}=X`)); if (!ctx.ok()) return;
+        const perUsd = { USD: 1 }; qs.forEach((q, i) => { perUsd[FXM[i + 1]] = q.price; });
+        put(matrixHost, box('Cross Rates', 'units of the column currency per 1 of the row currency', el('table', { class: 'matrix' },
+          el('tr', null, el('th', { text: '' }), FXM.map(c => el('th', { text: c }))),
+          FXM.map(r => el('tr', null, el('td', { class: 'lab', text: r }), FXM.map(c => { if (r === c) return el('td', { class: 'self', text: '1' }); const v = perUsd[c] / perUsd[r]; return el('td', { text: Number.isFinite(v) ? F.num(v, v >= 50 ? 2 : 4) : '--' }); }))))));
+      };
+      await Promise.all([board(fake, ctx, FXB), matrix()]);
+      p.every(60000, matrix);
+    },
+  });
+
+  // ================= watchlist =================
+  register({
+    code: 'W', title: 'Watchlist Monitor', group: 'Markets', alias: ['MON'], example: 'W + NVDA',
+    async run(p, ctx) {
+      let s = await T.call('getSettings'); let list = s.watchlist.slice();
+      const a = ctx.args;
+      if (a[0] === '+' || a[0] === 'ADD') { for (const t of a.slice(1)) { const y = fromSymbol(t).symbol; if (!list.includes(y)) list.push(y); } await T.call('setSetting', 'watchlist', list); }
+      else if (a[0] === '-' || a[0] === 'DEL' || a[0] === 'REMOVE') { const rm = a.slice(1).map(t => fromSymbol(t).symbol); list = list.filter(x => !rm.includes(x)); await T.call('setSetting', 'watchlist', list); }
+      if (a.length) { p.history[p.history.length - 1] = 'W'; p.current = 'W'; }
+      if (!ctx.ok()) return;
+      if (!list.length) { p.setBody(el('div', { class: 'note', text: 'The watchlist is empty. Add securities with: W + AAPL MSFT' })); return; }
+      const qs0 = await T.call('quotes', list); if (!ctx.ok()) return;
+      const names = Object.fromEntries(qs0.map(q => [q.symbol, q.name]));
+      await board(p, ctx, [{ name: 'WATCHLIST', rows: list.map(t => [`${t.padEnd(8)} ${(names[t] || '').slice(0, 30)}`, t]) }]);
+      p.message('Add: W + TICKER    Remove: W - TICKER    Click a row for its chart');
+    },
+  });
+
+  // ================= rates & macro =================
+  register({
+    code: 'GC', title: 'US Treasury Yield Curve', group: 'Macro', alias: ['YCRV', 'RATES'], example: 'GC',
+    async run(p, ctx) {
+      const d = await T.call('yieldCurve'); if (!ctx.ok()) return;
+      const host = el('div', { class: 'chart-host' });
+      const bp = (a, b) => (a != null && b != null ? (a - b) * 100 : null);
+      const row = (label, vals, cls) => el('tr', null, el('td', { class: 'lab', text: label }), vals.map(v => el('td', { class: cls || '', text: v == null ? '--' : F.num(v, 2) })));
+      const chgRow = (label, ref) => el('tr', { class: 'sub' }, el('td', { class: 'lab', text: label }), d.now.map((v, i) => { const x = bp(v, ref[i]); return el('td', null, chg(x, x == null ? '--' : F.signed(x, 0))); }));
+      const spread = (a, b) => (d.now[a] != null && d.now[b] != null ? F.signed((d.now[a] - d.now[b]) * 100, 0) + ' bp' : '--');
+      p.setBody([
+        el('div', { class: 'readout' }, el('span', null, 'As of ', el('b', { text: F.date(d.asOf) })), el('span', null, '2s10s ', el('b', { text: spread(8, 4) })), el('span', null, '3m10y ', el('b', { text: spread(8, 1) })), el('span', null, '5s30s ', el('b', { text: spread(10, 6) }))),
+        el('div', { class: 'legend' }, el('span', { class: 'w' }, el('i', { style: 'background:#f2f2f2' }), 'Current'), el('span', null, el('i', { style: `background:${C.amber}` }), '1 month ago'), el('span', { class: 'b' }, el('i', { style: 'background:#4aa8ff' }), '1 year ago')),
+        host,
+        el('div', { style: 'flex:none;margin-top:6px' }, el('table', null, el('tr', null, el('th', { class: 'l', text: 'Constant maturity yield, %' }), d.tenors.map(t => el('th', { text: t }))),
+          row('Current', d.now, 'y'), chgRow('Change 1 day (bp)', d.d1), chgRow('Change 1 week (bp)', d.w1), chgRow('Change 1 month (bp)', d.m1), chgRow('Change 3 months (bp)', d.m3), chgRow('Change 1 year (bp)', d.y1),
+          row('1 month ago', d.m1), row('1 year ago', d.y1))),
+      ], true);
+      p.chart(host, { labels: d.tenors, series: [{ name: '1Y ago', color: '#4aa8ff', values: d.y1, dashed: true }, { name: '1M ago', color: C.amber, values: d.m1 }, { name: 'Now', color: '#f2f2f2', values: d.now, dots: true, width: 2 }], percent: true });
+      p.message('Source: FRED (US Treasury constant maturity series DGS1MO … DGS30), daily');
+    },
+  });
+  register({
+    code: 'ECO', title: 'US Economic Indicators', group: 'Macro', example: 'ECO',
+    async run(p, ctx) {
+      const groups = await T.call('eco'); if (!ctx.ok()) return;
+      p.setBody(el('table', null, el('tr', null, el('th', { class: 'l', text: 'Indicator' }), ['Latest', 'Prior', 'Change', 'Trend (24 obs)', 'Period'].map(h => el('th', { text: h })), el('th', { class: 'l', text: 'FRED series' })),
+        groups.flatMap(g => [el('tr', { class: 'grp' }, el('td', { colspan: 7, text: g.name })), ...g.items.map(it => it.error
+          ? el('tr', null, el('td', { class: 'lab', text: it.label }), el('td', { class: 'l g', colspan: 6, text: it.error }))
+          : el('tr', { class: 'click', onclick: () => p.exec('ECST ' + it.id) }, el('td', { class: 'lab', text: it.label }), el('td', { class: 'y', text: F.num(it.last, it.dec) + it.unit }), el('td', { text: F.num(it.prev, it.dec) + it.unit }),
+            el('td', null, chg(it.last - it.prev, F.signed(it.last - it.prev, Math.max(it.dec, 1)))), sparkCell(it.hist), el('td', { class: 'g', text: F.date(it.date) }), el('td', { class: 'l b', text: it.id })))])));
+      p.message('Source: FRED · click a row to chart the underlying series · any series: ECST <FRED id>');
+    },
+  });
+  register({
+    code: 'ECST', title: 'Economic Series Graph', group: 'Macro', alias: ['FRED'], example: 'ECST UNRATE',
+    async run(p, ctx) {
+      const yrs = { '1Y': 1, '5Y': 5, '10Y': 10, '25Y': 25, MAX: 80 };
+      const id = ctx.args.find(a => !yrs[a]); const range = ctx.args.find(a => yrs[a]) || '10Y';
+      if (!id) throw new Error('ECST needs a FRED series id. Examples: ECST UNRATE, ECST CPIAUCSL, ECST DGS10, ECST GDPC1');
+      const d = await T.call('fred', id, yrs[range]); if (!ctx.ok()) return;
+      if (!d.points.length) throw new Error(`FRED series ${d.id} has no observations in this range`);
+      p.setOptions(Object.keys(yrs).map(r => ({ label: r, on: r === range, run: () => ctx.redo(`${id} ${r}`) })));
+      const v = d.points.map(x => x.v); const n = v.length; const readout = el('div', { class: 'readout' });
+      const paint = i => { const k = i < 0 ? n - 1 : i; const prev = k > 0 ? v[k - 1] : null; put(readout, el('span', null, d.id + ' ', el('b', { class: 'y', text: F.num(v[k], Math.abs(v[k]) >= 1000 ? 1 : 2) })), el('span', null, 'Date ', el('b', { text: F.date(d.points[k].t) })), prev != null ? el('span', null, 'Chg ', el('b', { class: F.cls(v[k] - prev), text: F.signed(v[k] - prev, 2) })) : null, el('span', null, 'High ', el('b', { text: F.num(Math.max(...v), 2) })), el('span', null, 'Low ', el('b', { text: F.num(Math.min(...v), 2) })), el('span', null, 'Avg ', el('b', { text: F.num(v.reduce((a, b) => a + b, 0) / n, 2) })), span('g', `${n} observations`)); };
+      const host = el('div', { class: 'chart-host' });
+      p.setBody([readout, host], true); paint(-1);
+      p.chart(host, { times: d.points.map(x => x.t), series: [{ name: d.id, color: C.amber, values: v, fill: 'rgba(255,160,40,0.18)' }], onHover: paint, zeroLine: Math.min(...v) < 0 });
+      p.message('Source: FRED, Federal Reserve Bank of St. Louis');
+    },
+  });
+
+  // ================= compare =================
+  register({
+    code: 'COMP', title: 'Comparative Returns', group: 'Markets', example: 'COMP AAPL MSFT SPX 5Y',
+    async run(p, ctx) {
+      const R = ['1M', '3M', '6M', 'YTD', '1Y', '5Y', 'MAX']; const range = ctx.args.find(a => R.includes(a)) || '1Y';
+      const names = ctx.args.filter(a => !R.includes(a));
+      let secs = names.map(n => (window.M.INDEX[n] ? fromSymbol(window.M.INDEX[n]) : fromSymbol(n)));
+      if (p.sec && !secs.some(s => s.symbol === p.sec.symbol)) secs.unshift(p.sec);
+      if (secs.length === 1) secs.push(fromSymbol('^GSPC'));
+      if (!secs.length) throw new Error('COMP needs securities to compare. Example: COMP AAPL MSFT SPX');
+      secs = secs.slice(0, 8);
+      const data = await Promise.all(secs.map(s => T.call('chart', s.symbol, range).catch(e => ({ error: e.message })))); if (!ctx.ok()) return;
+      const good = secs.map((s, i) => ({ s, d: data[i] })).filter(x => !x.d.error && x.d.bars.length > 1);
+      if (!good.length) throw new Error('No price history found for these securities');
+      p.setOptions(R.map(r => ({ label: r, on: r === range, run: () => ctx.redo([...names, r].join(' ')) })));
+      const key = t => new Date(t).toISOString().slice(0, 10);
+      const times = good[0].d.bars.map(b => b.t);
+      const series = good.map((x, k) => { const m = new Map(x.d.bars.map(b => [key(b.t), b.c])); let base = null, last = null; const values = times.map(t => { const c = m.get(key(t)); if (c != null) { if (base == null) base = c; last = c; } return base != null && last != null ? (last / base - 1) * 100 : null; }); return { name: x.s.display.replace(/ US Equity| Equity/, ''), color: Charts.COLORS.series[k], values }; });
+      const legend = el('div', { class: 'legend' });
+      const paint = i => put(legend, ...series.map(sr => { const v = sr.values[i < 0 ? times.length - 1 : i]; return el('span', { style: `color:${sr.color}` }, el('i', { style: `background:${sr.color}` }), `${sr.name} `, el('b', { text: F.pct(v, 1) })); }), span('g', i < 0 ? `total return over ${range}, price only` : F.date(times[i])));
+      const host = el('div', { class: 'chart-host' });
+      p.setBody([legend, host], true); paint(-1);
+      p.chart(host, { times, series, percent: true, zeroLine: true, onHover: paint });
+      const bad = secs.filter((s, i) => data[i].error).map(s => s.display); if (bad.length) p.message('No data for: ' + bad.join(', '), true);
+    },
+  });
+
+  // ================= search / settings / help =================
+  register({
+    code: 'SECF', title: 'Security Finder', group: 'System', alias: ['FIND', 'SEARCH'], example: 'SECF MICRO',
+    async run(p, ctx) {
+      if (!ctx.args.length) throw new Error('SECF needs a name or ticker. Example: SECF MICRO');
+      const res = await T.call('search', ctx.args.join(' ')); if (!ctx.ok()) return;
+      if (!res.length) { p.setBody(el('div', { class: 'note', text: `No US filer matches "${ctx.args.join(' ')}". Indices, currencies, futures and foreign listings can still be loaded by symbol, e.g. SPX INDEX, EURUSD CURNCY, CL1 COMDTY, VOD.L` })); return; }
+      p.setBody(el('table', null, el('tr', null, el('th', { class: 'l', text: 'Ticker' }), el('th', { class: 'l', text: 'Company (SEC filer list)' })),
+        res.map(r => el('tr', { class: 'click', onclick: () => openSec(p, r.symbol) }, el('td', { class: 'l y', text: r.symbol }), el('td', { class: 'l', text: r.name })))));
+    },
+  });
+  register({
+    code: 'SET', title: 'Settings', group: 'System', example: 'SET EMAIL you@example.com',
+    async run(p, ctx) {
+      if (ctx.args[0] === 'EMAIL') { const v = (ctx.args[1] || '').toLowerCase(); if (v && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) throw new Error('That does not look like an email address'); await T.call('setSetting', 'contactEmail', v === 'none' ? '' : v); }
+      const s = await T.call('getSettings'); if (!ctx.ok()) return;
+      p.setBody([box('Settings', null, kv([['SEC contact address', s.contactEmail || span('g', 'not set')], ['Watchlist', s.watchlist.join(' ')]])),
+        el('div', { class: 'note', text: 'SET EMAIL <address> — the SEC asks automated clients to name a contact in their requests. If company lookups say a filer number is unknown, set this once. It is stored only on this Mac and sent only to sec.gov. SET EMAIL NONE clears it.' }),
+        el('div', { class: 'note', text: 'Watchlist: W + TICKER adds, W - TICKER removes.' })]);
+    },
+  });
+  register({
+    code: 'UPDATE', title: 'Software Update', group: 'System', alias: ['UPD'], example: 'UPDATE',
+    async run(p, ctx) {
+      const u = await T.call('updateInfo', true); if (!ctx.ok()) return;
+      if (u.web) { p.setBody(el('div', { class: 'note', text: `Web version ${u.current}. It is updated on the computer that serves it (git pull in its folder, then restart the service).` })); return; }
+      const rows = [['Installed version', u.current], ['Newest release', u.latest || span('g', 'none published')], u.published ? ['Published', F.local(Date.parse(u.published))] : null, u.size ? ['Download size', F.big(u.size, 0) + 'B'] : null];
+      const status = el('div', { class: 'note' });
+      const kids = [box('Meridian', null, kv(rows)), status];
+      if (u.error) status.textContent = u.error;
+      else if (!u.newer) status.textContent = u.note || 'You have the newest version.';
+      else {
+        status.textContent = u.canInstall ? 'A newer version is available. Option 1 downloads it, checks it against its published checksum, replaces this app and restarts it.' : u.why;
+        if (u.notes) kids.push(box('Release notes', 'v' + u.latest, el('div', { class: 'note', style: 'white-space:pre-wrap;color:#f2f2f2', text: u.notes })));
+        const opts = [];
+        if (u.canInstall) opts.push({ label: 'Install and restart', run: async () => { p.setOptions([]); status.textContent = 'Downloading and checking the new version… the app will restart by itself.'; try { await T.call('updateInstall'); status.textContent = 'Restarting…'; } catch (e) { status.textContent = e.message; p.message(e.message, true); } } });
+        opts.push({ label: 'Open release page', run: () => T.open(u.page) });
+        p.setOptions(opts);
+      }
+      p.setBody(kids);
+    },
+  });
+  register({
+    code: 'HELP', title: 'Function List', group: 'System', alias: ['MENU', 'H'], example: 'HELP',
+    async run(p) {
+      const groups = ['Security', 'Markets', 'Macro', 'News', 'System'];
+      const rows = groups.flatMap(g => [el('tr', { class: 'grp' }, el('td', { colspan: 3, text: g.toUpperCase() + (g === 'Security' ? '  —  load a security first, or type it in front: AAPL GP' : '') })),
+        ...window.M.ORDER.filter(f => f.group === g).map(f => el('tr', { class: 'click', onclick: () => { if (f.sec && !p.sec) { p.input.value = f.example; p.input.focus(); } else p.exec(['NI', 'ECST', 'SECF', 'COMP'].includes(f.code) ? f.example : f.code); } },
+          el('td', { class: 'k', text: f.code + (f.alias && f.alias.length ? '  (' + f.alias.join(', ') + ')' : '') }), el('td', { class: 'w', text: f.title }), el('td', { class: 'e', text: 'e.g. ' + f.example })))]);
+      p.setBody([el('table', { class: 'help' }, rows),
+        el('div', { class: 'note', text: 'Securities: AAPL · AAPL US EQUITY · BRK/B · SPX INDEX (INDU, CCMP, NDX, RTY, VIX, UKX, DAX, NKY, HSI…) · EURUSD CURNCY · JPY CURNCY · XBT CURNCY · CL1 COMDTY (CO1, NG1, GC1, SI1, HG1…) · foreign listings by exchange suffix: VOD.L, 7203.T, SAP.DE' }),
+        el('div', { class: 'note', text: 'Keys: Enter = GO · Esc = back · a number + Enter picks a numbered option on the screen · Tab completes a suggestion · Up/Down recalls commands · PageUp/PageDown scroll · Cmd+1…4 switch panel · Cmd+G shows all four panels.' }),
+        el('div', { class: 'note', text: 'A ticker that is also a function code (CF, ON, W…) loads as a security when followed by US or EQUITY: CF US EQUITY.' })]);
+    },
+  });
+})();

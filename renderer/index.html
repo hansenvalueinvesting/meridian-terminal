@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; manifest-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Meridian</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="top">
+  <div id="tabs"></div>
+  <div id="clocks"></div>
+</div>
+<div id="panels" class="single"></div>
+<div id="status"><span id="status-left"></span><span id="status-right"></span></div>
+<script src="web.js"></script>
+<script src="chart.js"></script>
+<script src="app.js"></script>
+<script src="screens.js"></script>
+<script src="boot.js"></script>
+</body>
+</html>

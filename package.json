@@ -1,0 +1,21 @@
+{
+  "name": "meridian-terminal",
+  "productName": "Meridian",
+  "version": "0.2.0",
+  "description": "Personal market terminal",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/data-check.js",
+    "package": "electron-packager . Meridian --platform=darwin --arch=arm64 --out=dist --overwrite --prune=true --ignore='^/(dist|test|\\.github|README\\.md|phone-preview\\.jpg|server\\.log)($|/)' && codesign --force --deep -s - dist/Meridian-darwin-arm64/Meridian.app"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "electron": "^45.5.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hansenvalueinvesting/meridian-terminal.git"
+  }
+}

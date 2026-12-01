@@ -1,0 +1,27 @@
+const d = require('../data.js');
+const os = require('os'), path = require('path'), fs = require('fs');
+d.init(fs.mkdtempSync(path.join(os.tmpdir(), 'meridian-test-')));
+const f = (n, dp = 2) => (n == null ? 'null' : Number(n).toFixed(dp));
+(async () => {
+  const run = async (name, fn) => { try { console.log('OK  ', name, await fn()); } catch (e) { console.log('FAIL', name, e.message); process.exitCode = 1; } };
+  await run('quote AAPL', async () => { const q = await d.quote('AAPL'); return `${q.name} ${q.price} chg ${f(q.change)} (${f(q.changePct)}%) prev ${q.prevClose} 52w ${q.low52}-${q.high52}`; });
+  await run('quotes idx', async () => (await d.quotes(['^GSPC', 'EURUSD=X', 'CL=F', 'BTC-USD', 'NOPE123'])).map(q => q.error ? `${q.symbol}:ERR ${q.error}` : `${q.symbol}:${q.price}(${f(q.changePct)}%)`).join(' '));
+  await run('chart 1Y', async () => { const c = await d.chart('MSFT', '1Y'); return `${c.bars.length} bars, divs ${c.dividends.length}, last ${JSON.stringify(c.bars.at(-1))}`; });
+  await run('chart 1D', async () => { const c = await d.chart('MSFT', '1D'); return `${c.bars.length} bars intraday=${c.intraday} prev ${c.prevClose}`; });
+  await run('perf', async () => JSON.stringify(await d.performance('AAPL'), (k, v) => typeof v === 'number' ? +v.toFixed(2) : v));
+  await run('fred', async () => { const s = await d.fred('UNRATE', 2); return `${s.points.length} pts last ${JSON.stringify(s.points.at(-1))}`; });
+  await run('fred bad', async () => { try { await d.fred('NOTASERIES123'); return 'no error?!'; } catch (e) { return 'error as expected: ' + e.message; } });
+  await run('curve', async () => { const c = await d.yieldCurve(); return `${new Date(c.asOf).toISOString().slice(0, 10)} now ${c.now.join(',')} y1 ${c.y1.join(',')}`; });
+  await run('eco', async () => (await d.eco()).map(g => g.name + ': ' + g.items.map(i => i.error ? `${i.id} ERR ${i.error}` : `${i.id}=${f(i.last, i.dec)}`).join(' ')).join('\n     '));
+  await run('news top', async () => { const n = await d.news({}); return `${n.length} items; ${n[0].source}: ${n[0].title.slice(0, 60)} @${new Date(n[0].time).toISOString()}`; });
+  await run('news q', async () => { const n = await d.news({ query: 'NVDA stock' }); return `${n.length} items; ${n[0].title.slice(0, 60)}`; });
+  await run('profile', async () => JSON.stringify(await d.profile('AAPL')));
+  await run('filings', async () => { const x = await d.filings('AAPL', ['10-K', '10-Q']); return `${x.filings.length}; ${JSON.stringify(x.filings[0])}`; });
+  for (const t of ['AAPL', 'JPM', 'GOOGL', 'BRK-B']) {
+    await run('fin A ' + t, async () => { const x = await d.financials(t, 'A'); return `${x.periods.slice(-3).join(' ')} | ` + [...x.IS, ...x.BS, ...x.CF].map(r => `${r.label}=${r.values.at(-1) == null ? '-' : (Math.abs(r.values.at(-1)) > 1e6 ? (r.values.at(-1) / 1e9).toFixed(1) + 'B' : r.values.at(-1))}`).join('; '); });
+    await run('fin Q ' + t, async () => { const x = await d.financials(t, 'Q'); return `${x.periods.slice(-5).join(' ')} | rev ${x.IS[0].values.slice(-5).map(v => v == null ? '-' : (v / 1e9).toFixed(1)).join(',')} eps ${x.IS.find(r => r.label === 'EPS Diluted').values.slice(-5).map(v => f(v)).join(',')}`; });
+    await run('stats ' + t, async () => { const k = await d.keyStats(t); return `shares ${(k.shares / 1e9).toFixed(2)}B revTTM ${(k.revenueTTM / 1e9).toFixed(1)}B niTTM ${(k.netIncomeTTM / 1e9).toFixed(1)}B epsTTM ${f(k.epsTTM)} fcf ${k.fcfTTM == null ? '-' : (k.fcfTTM / 1e9).toFixed(1)} roe ${f(k.roe)} gm ${f(k.grossMargin)}`; });
+  }
+  await run('nocik', async () => { try { await d.profile('ZZZZ'); return 'no error?!'; } catch (e) { return 'error as expected: ' + e.message.slice(0, 70); } });
+  await run('search', async () => (await d.search('micro')).slice(0, 5).map(x => x.symbol + ' ' + x.name).join(' | '));
+})();
