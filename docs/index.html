@@ -237,9 +237,11 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
 
   // the global count of commands run, read live
   fetch('https://uhnvmozjjjgpgaltsbwz.supabase.co/rest/v1/rpc/meridian_stats?apikey=sb_publishable_0GmClbONuhRyEoH588ArXQ__IxXW3YS').then(function (r) { return r.ok ? r.json() : null; }).then(function (t) {
-    var n = t && Number(t.commands); if (!Number.isFinite(n) || n < 1) return;
-    var c = document.getElementById('count'), b = document.createElement('b'); b.textContent = n.toLocaleString('en-US');
-    c.appendChild(b); c.appendChild(document.createTextNode(' commands run so far, across everyone using Meridian Terminal.'));
+    var n = t && Number(t.commands), i = t && Number(t.installs); if (!Number.isFinite(n) || n < 1) return;
+    var c = document.getElementById('count'), add = function (v, text) { var b = document.createElement('b'); b.textContent = v.toLocaleString('en-US'); c.appendChild(b); c.appendChild(document.createTextNode(text)); };
+    add(n, n === 1 ? ' command run' : ' commands run');
+    if (Number.isFinite(i) && i > 0) { c.appendChild(document.createTextNode(' \u00b7 ')); add(i, i === 1 ? ' install' : ' installs'); }
+    c.appendChild(document.createTextNode(' so far, across everyone using Meridian Terminal.'));
   }).catch(function () {});
 
   // current version, read from the repository

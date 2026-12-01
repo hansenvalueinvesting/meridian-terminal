@@ -2,7 +2,7 @@
 
 A keyboard-driven market terminal for personal use: type a security and a function code, press Enter. Black screen, amber text, four panels.
 
-![commands run, worldwide](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fuhnvmozjjjgpgaltsbwz.supabase.co%2Frest%2Fv1%2Frpc%2Fmeridian_stats%3Fapikey%3Dsb_publishable_0GmClbONuhRyEoH588ArXQ__IxXW3YS&query=%24.commands&label=commands%20run&color=ffa028)
+![commands run, worldwide](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fuhnvmozjjjgpgaltsbwz.supabase.co%2Frest%2Fv1%2Frpc%2Fmeridian_stats%3Fapikey%3Dsb_publishable_0GmClbONuhRyEoH588ArXQ__IxXW3YS&query=%24.commands&label=commands%20run&color=ffa028) ![installs](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fuhnvmozjjjgpgaltsbwz.supabase.co%2Frest%2Fv1%2Frpc%2Fmeridian_stats%3Fapikey%3Dsb_publishable_0GmClbONuhRyEoH588ArXQ__IxXW3YS&query=%24.installs&label=installs&color=ffa028)
 
 **Website:** https://hansenvalueinvesting.github.io/meridian-terminal/
 
