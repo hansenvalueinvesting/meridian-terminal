@@ -22,7 +22,7 @@ function saveSettings() {
 }
 function getSettings() { return settings; }
 function setSetting(key, value) {
-  if (!['watchlist', 'contactEmail'].includes(key)) throw new Error('Unknown setting ' + key);
+  if (!['watchlist', 'contactEmail', 'statsOff'].includes(key)) throw new Error('Unknown setting ' + key);
   settings[key] = value; saveSettings(); return settings;
 }
 

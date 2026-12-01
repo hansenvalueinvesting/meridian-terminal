@@ -2,6 +2,8 @@
 
 A keyboard-driven market terminal for personal use: type a security and a function code, press Enter. Black screen, amber text, four panels.
 
+![commands run, worldwide](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fuhnvmozjjjgpgaltsbwz.supabase.co%2Frest%2Fv1%2Frpc%2Fmeridian_stats%3Fapikey%3Dsb_publishable_0GmClbONuhRyEoH588ArXQ__IxXW3YS&query=%24.commands&label=commands%20run&color=ffa028)
+
 **Website:** https://hansenvalueinvesting.github.io/meridian-terminal/
 
 It uses free public data only, so quotes are delayed. It is a personal project, not affiliated with or endorsed by Bloomberg or any data provider, and nothing in it is investment advice.
@@ -37,6 +39,7 @@ Run these in the `meridian-terminal` folder.
 | `npm run update` | Update to the latest version. Quit and start Meridian again afterwards |
 | `npm run package` | Build a double-clickable `Meridian.app` in `dist/` |
 | `node server.js 7780` | Serve Meridian to browsers instead (phones, other computers) |
+| `npm start -- --no-stats` | Start without adding to the global count of commands run |
 | `npm test` | Check every data feed |
 
 ## Functions
@@ -58,6 +61,12 @@ Run these in the `meridian-terminal` folder.
 Securities: `AAPL US EQUITY`, `SPX INDEX`, `EURUSD CURNCY`, `CL1 COMDTY`, or a foreign listing with its exchange suffix (`VOD.L`).
 
 Keys: Esc = back · a number + Enter picks a numbered option · Cmd+1…4 switches panel · Cmd+G shows all four.
+
+## What Meridian sends
+
+One thing: how many commands were run, as a number added to a shared total, and a single count the first time it starts on a computer. No tickers, no watchlist, no names, no install id, no version.
+
+Turn it off with `SET STATS OFF` inside the app, by starting with `npm start -- --no-stats`, or by setting `MERIDIAN_NO_STATS=1`.
 
 ## Data sources and limits
 

@@ -3,6 +3,8 @@ const path = require('path');
 const fs = require('fs');
 const data = require('./data.js');
 const updater = require('./updater.js');
+const { Stats, disabledByFlag } = require('./stats.js');
+let stats;
 
 const API = ['chart', 'quote', 'quotes', 'spark', 'performance', 'fred', 'yieldCurve', 'eco', 'news', 'profile', 'filings', 'financials', 'keyStats', 'search', 'getSettings', 'setSetting'];
 let win;
@@ -41,9 +43,14 @@ async function shots() {
 
 app.whenReady().then(() => {
   data.init(app.getPath('userData'));
+  // test runs (MERIDIAN_SHOTS) never count
+  stats = new Stats({ file: path.join(app.getPath('userData'), 'stats.json'), disabled: disabledByFlag() || !!process.env.MERIDIAN_SHOTS, isOff: () => !!data.getSettings().statsOff });
+  stats.start();
   // Failures the user can expect (unknown ticker, a feed being down) go back as data so the panel can show them.
   ipcMain.handle('api', async (_e, name, args) => {
     try {
+      if (name === 'countCommand') { stats.count(); return { value: true }; }
+      if (name === 'statsInfo') return { value: { enabled: stats.enabled, byFlag: stats.disabled, waiting: stats.pending, total: stats.total } };
       if (name === 'updateInfo') return { value: await updater.check(app, !!(args && args[0])) };
     } catch (e) { return { __error: e.message || String(e) }; }
     if (!API.includes(name)) return { __error: 'Unknown call ' + name };
@@ -62,4 +69,6 @@ app.whenReady().then(() => {
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
+let quitting = false;
+app.on('before-quit', e => { if (quitting || !stats) return; quitting = true; e.preventDefault(); Promise.race([stats.stop(), new Promise(r => setTimeout(r, 2500))]).finally(() => app.quit()); });
 app.on('window-all-closed', () => app.quit());

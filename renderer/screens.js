@@ -131,7 +131,7 @@
     p.setBody([summary, readout, host], true);
     paint(-1);
     p.chart(host, { mode: p.pref.candle ? 'candle' : 'line', bars: d.bars, intraday: d.intraday, gmtoffset: d.gmtoffset, prevClose: range === '1D' ? d.prevClose : null, volume: true, overlays, onHover: paint });
-    if (d.intraday) p.every(60000, () => p.exec(p.current, { push: false }));
+    if (d.intraday) p.every(60000, () => p.exec(p.current, { push: false, auto: true }));
   }
   register({ code: 'GP', title: 'Price Graph', group: 'Security', sec: true, example: 'AAPL GP 5Y', run: (p, ctx) => priceChart(p, ctx, '1Y') });
   register({ code: 'GIP', title: 'Intraday Price Graph', group: 'Security', sec: true, example: 'SPX INDEX GIP', run: (p, ctx) => priceChart(p, ctx, '1D') });
@@ -417,8 +417,11 @@
     code: 'SET', title: 'Settings', group: 'System', example: 'SET EMAIL you@example.com',
     async run(p, ctx) {
       if (ctx.args[0] === 'EMAIL') { const v = (ctx.args[1] || '').toLowerCase(); if (v && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) throw new Error('That does not look like an email address'); await T.call('setSetting', 'contactEmail', v === 'none' ? '' : v); }
-      const s = await T.call('getSettings'); if (!ctx.ok()) return;
-      p.setBody([box('Settings', null, kv([['SEC contact address', s.contactEmail || span('g', 'not set')], ['Watchlist', s.watchlist.join(' ')]])),
+      if (ctx.args[0] === 'STATS' && ['ON', 'OFF'].includes(ctx.args[1])) await T.call('setSetting', 'statsOff', ctx.args[1] === 'OFF');
+      const s = await T.call('getSettings'); const st = await T.call('statsInfo').catch(() => null); if (!ctx.ok()) return;
+      const statsText = !st ? 'unknown' : st.byFlag ? 'off (started with --no-stats)' : st.enabled ? 'on' : 'off';
+      p.setBody([box('Settings', null, kv([['SEC contact address', s.contactEmail || span('g', 'not set')], ['Watchlist', s.watchlist.join(' ')], ['Usage count', span(st && st.enabled ? 'up' : 'g', statsText)], st && st.total ? ['Commands run, everyone', F.num(st.total.commands, 0)] : null])),
+        el('div', { class: 'note', text: 'Usage count — the one thing Meridian sends out: how many commands were run, as a number added to a shared total, plus a single count the first time it starts on a computer. No tickers, watchlist, names or anything identifying. SET STATS OFF turns it off; SET STATS ON turns it back on.' }),
         el('div', { class: 'note', text: 'SET EMAIL <address> — the SEC asks automated clients to name a contact in their requests. If company lookups say a filer number is unknown, set this once. It is stored only on this Mac and sent only to sec.gov. SET EMAIL NONE clears it.' }),
         el('div', { class: 'note', text: 'Watchlist: W + TICKER adds, W - TICKER removes.' })]);
     },

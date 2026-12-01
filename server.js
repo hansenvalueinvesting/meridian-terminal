@@ -11,6 +11,9 @@ const PORT = +(process.argv[2] || process.env.MERIDIAN_PORT || 7780);
 const DIR = process.env.MERIDIAN_DATA || path.join(os.homedir(), 'Library', 'Application Support', 'Meridian');
 fs.mkdirSync(DIR, { recursive: true });
 data.init(DIR);
+const { Stats, disabledByFlag } = require('./stats.js');
+const stats = new Stats({ file: path.join(DIR, 'stats.json'), disabled: disabledByFlag(), isOff: () => !!data.getSettings().statsOff });
+stats.start();
 
 // One access key per install; a device presents it once in the link and then keeps a cookie.
 const keyFile = path.join(DIR, 'server-key');
@@ -45,7 +48,9 @@ const server = http.createServer(async (req, res) => {
       let out;
       try {
         const { name, args } = JSON.parse(body);
-        if (name === 'updateInfo') { out = { value: { web: true, current: require('./package.json').version } }; }
+        if (name === 'countCommand') { stats.count(); out = { value: true }; }
+        else if (name === 'statsInfo') { out = { value: { enabled: stats.enabled, byFlag: stats.disabled, waiting: stats.pending, total: stats.total } }; }
+        else if (name === 'updateInfo') { out = { value: { web: true, current: require('./package.json').version } }; }
         else { if (!API.includes(name)) throw new Error('Unknown call ' + name);
         out = { value: await data[name](...(Array.isArray(args) ? args : [])) }; }
       } catch (e) { out = { __error: e.message || String(e) }; }

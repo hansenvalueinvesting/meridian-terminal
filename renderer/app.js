@@ -128,7 +128,8 @@
     setSec(sec) { this.sec = sec; this.secEl.textContent = sec ? sec.display : ''; }
     // --- commands ---
     go() { const v = this.input.value; this.input.value = ''; this.hideAuto(); if (v.trim()) { this.typed.push(v.trim()); this.typedAt = -1; this.exec(v); } }
-    async exec(text, { push = true } = {}) {
+    // auto: true for screens the app loads by itself (start-up, refresh timers, BACK); those are not counted as commands
+    async exec(text, { push = true, auto = false } = {}) {
       const p = parse(text);
       if (!p) return;
       if (p.error) return this.message(p.error, true);
@@ -141,6 +142,7 @@
       if (p.sec) this.setSec(p.sec);
       const canonical = (p.func.sec && sec ? sec.display.toUpperCase() + ' ' : '') + p.func.code + (p.args.length ? ' ' + p.args.join(' ') : '');
       if (push) this.history.push(canonical); else if (this.history.length) this.history[this.history.length - 1] = canonical; else this.history.push(canonical);
+      if (!auto) T.call('countCommand').catch(() => {});
       this.cleanup(); const token = ++this.token; this.message(''); this.setOptions([]);
       this.current = canonical;
       this.setTitle(p.func.code, p.func.title);
@@ -149,7 +151,7 @@
       try { await p.func.run(this, ctx); }
       catch (e) { if (ctx.ok()) { if (/^Unknown security/.test(e.message || '') && p.sec) { this.setSec(prevSec); this.history.pop(); this.current = this.history[this.history.length - 1] || null; updateTabs(); } this.setBody(el('div', { class: 'note', text: e.message || String(e) })); this.message(e.message || String(e), true); } }
     }
-    back() { if (this.history.length > 1) { this.history.pop(); const prev = this.history.pop(); this.exec(prev); } else this.message('Nothing to go back to'); }
+    back() { if (this.history.length > 1) { this.history.pop(); const prev = this.history.pop(); this.exec(prev, { auto: true }); } else this.message('Nothing to go back to'); }
     // --- input handling ---
     onKey(e) {
       const open = this.autoEl.style.display !== 'none' && this.autoItems && this.autoItems.length;
@@ -232,7 +234,7 @@
     window.__run = cmd => panels[active].exec(cmd);
     window.__panel = i => setActive(i);
     window.__grid = on => setGrid(on);
-    panels[0].exec('HELP'); panels[1].exec('WEI'); panels[2].exec('TOP'); panels[3].exec('ECO');
+    panels[0].exec('HELP', { auto: true }); panels[1].exec('WEI', { auto: true }); panels[2].exec('TOP', { auto: true }); panels[3].exec('ECO', { auto: true });
     setActive(0);
   }
 
