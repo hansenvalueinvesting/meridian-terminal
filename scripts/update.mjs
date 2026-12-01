@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// `npm run update`: bring this copy of Meridian up to the latest version.
+// `npm run update`: bring this copy of Meridian Terminal up to the latest version.
 //
-// Only Meridian's own code changes. Your settings and watchlist live in a separate
+// Only Meridian Terminal's own code changes. Your settings and watchlist live in a separate
 // folder (~/Library/Application Support/Meridian) and are never touched here.
 //
 // This is a plain script with no build step, so it works even when the
@@ -32,13 +32,13 @@ const repoUrl = () => {
   try {
     return git("remote", "get-url", "origin").replace(/\.git$/, "");
   } catch {
-    return "the Meridian repository";
+    return "the Meridian Terminal repository";
   }
 };
 
 if (!fs.existsSync(path.join(root, ".git"))) {
   stop(
-    "This copy of Meridian was not installed with git, so it cannot update itself.\n" +
+    "This copy of Meridian Terminal was not installed with git, so it cannot update itself.\n" +
       "Download the latest version instead. Your settings and watchlist are kept in a separate folder and will still be there.",
   );
 }
@@ -54,7 +54,7 @@ try {
 const changed = git("status", "--porcelain", "--untracked-files=no");
 if (changed) {
   stop(
-    "Meridian's own files have been changed on this computer, so updating could overwrite that work:\n\n" +
+    "Meridian Terminal's own files have been changed on this computer, so updating could overwrite that work:\n\n" +
       changed
         .split("\n")
         .map((line) => `  ${line.replace(/^\s*\S+\s+/, "")}`)
@@ -66,7 +66,7 @@ if (changed) {
 }
 
 const before = { commit: git("rev-parse", "HEAD"), version: version() };
-say(`Meridian ${before.version}: checking for a newer version…`);
+say(`Meridian Terminal ${before.version}: checking for a newer version…`);
 
 try {
   git("pull", "--ff-only", "--quiet");
@@ -81,7 +81,7 @@ try {
 }
 
 if (git("rev-parse", "HEAD") === before.commit) {
-  say(`Meridian is already up to date (version ${before.version}).`);
+  say(`Meridian Terminal is already up to date (version ${before.version}).`);
   process.exit(0);
 }
 
@@ -98,8 +98,8 @@ if (!skipInstall) {
 
 const after = version();
 say();
-say(after === before.version ? `Meridian was updated (still version ${after}, with newer fixes).` : `Meridian was updated: ${before.version} → ${after}.`);
+say(after === before.version ? `Meridian Terminal was updated (still version ${after}, with newer fixes).` : `Meridian Terminal was updated: ${before.version} → ${after}.`);
 say("Your settings and watchlist were not touched.");
 say();
-say("To use the new version, quit Meridian if it is open, then run `npm start`.");
+say("To use the new version, quit Meridian Terminal if it is open, then run `npm start`.");
 say(`What changed: ${repoUrl()}/commits/main`);

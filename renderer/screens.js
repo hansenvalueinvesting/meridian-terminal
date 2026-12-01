@@ -421,7 +421,7 @@
       const s = await T.call('getSettings'); const st = await T.call('statsInfo').catch(() => null); if (!ctx.ok()) return;
       const statsText = !st ? 'unknown' : st.byFlag ? 'off (started with --no-stats)' : st.enabled ? 'on' : 'off';
       p.setBody([box('Settings', null, kv([['SEC contact address', s.contactEmail || span('g', 'not set')], ['Watchlist', s.watchlist.join(' ')], ['Usage count', span(st && st.enabled ? 'up' : 'g', statsText)], st && st.total ? ['Commands run, everyone', F.num(st.total.commands, 0)] : null])),
-        el('div', { class: 'note', text: 'Usage count — the one thing Meridian sends out: how many commands were run, as a number added to a shared total, plus a single count the first time it starts on a computer. No tickers, watchlist, names or anything identifying. SET STATS OFF turns it off; SET STATS ON turns it back on.' }),
+        el('div', { class: 'note', text: 'Usage count — the one thing Meridian Terminal sends out: how many commands were run, as a number added to a shared total, plus a single count the first time it starts on a computer. No tickers, watchlist, names or anything identifying. SET STATS OFF turns it off; SET STATS ON turns it back on.' }),
         el('div', { class: 'note', text: 'SET EMAIL <address> — the SEC asks automated clients to name a contact in their requests. If company lookups say a filer number is unknown, set this once. It is stored only on this Mac and sent only to sec.gov. SET EMAIL NONE clears it.' }),
         el('div', { class: 'note', text: 'Watchlist: W + TICKER adds, W - TICKER removes.' })]);
     },
@@ -436,7 +436,7 @@
       else if (!u.newer) status.textContent = 'You have the newest version.';
       else { status.style.color = '#f2f2f2'; status.textContent = `Version ${u.latest} is available. ${u.how}`; }
       p.setOptions([{ label: 'See what changed', run: () => T.open(u.page) }]);
-      p.setBody([box('Meridian', null, kv([['Installed version', u.current], ['Newest version', u.latest || span('g', 'unknown')]])), status,
+      p.setBody([box('Meridian Terminal', null, kv([['Installed version', u.current], ['Newest version', u.latest || span('g', 'unknown')]])), status,
         el('div', { class: 'note', text: 'Updating changes only the program. Your settings and watchlist are kept in a separate folder and are not touched.' })]);
     },
   });
@@ -448,8 +448,8 @@
         ...window.M.ORDER.filter(f => f.group === g).map(f => el('tr', { class: 'click', onclick: () => { if (f.sec && !p.sec) { p.input.value = f.example; p.input.focus(); } else p.exec(['NI', 'ECST', 'SECF', 'COMP'].includes(f.code) ? f.example : f.code); } },
           el('td', { class: 'k', text: f.code + (f.alias && f.alias.length ? '  (' + f.alias.join(', ') + ')' : '') }), el('td', { class: 'w', text: f.title }), el('td', { class: 'e', text: 'e.g. ' + f.example })))]);
       const ver = el('span', { text: '' });
-      T.call('updateInfo').then(u => { if (u && u.current) ver.textContent = ' · version ' + u.current; }).catch(() => {});
-      p.setBody([el('div', { class: 'banner' }, el('img', { src: 'logo.svg', alt: '' }), el('div', null, el('div', { class: 'wm', text: 'MERIDIAN' }), el('div', { class: 'tag' }, 'Market terminal', ver))),
+      T.call('updateInfo').then(u => { if (u && u.current) ver.textContent = 'Version ' + u.current; }).catch(() => {});
+      p.setBody([el('div', { class: 'banner' }, el('img', { src: 'logo.svg', alt: '' }), el('div', null, el('div', { class: 'wm', text: 'MERIDIAN TERMINAL' }), el('div', { class: 'tag' }, ver))),
         el('table', { class: 'help' }, rows),
         el('div', { class: 'note', text: 'Securities: AAPL · AAPL US EQUITY · BRK/B · SPX INDEX (INDU, CCMP, NDX, RTY, VIX, UKX, DAX, NKY, HSI…) · EURUSD CURNCY · JPY CURNCY · XBT CURNCY · CL1 COMDTY (CO1, NG1, GC1, SI1, HG1…) · foreign listings by exchange suffix: VOD.L, 7203.T, SAP.DE' }),
         el('div', { class: 'note', text: 'Keys: Enter = GO · Esc = back · a number + Enter picks a numbered option on the screen · Tab completes a suggestion · Up/Down recalls commands · PageUp/PageDown scroll · Cmd+1…4 switch panel · Cmd+G shows all four panels.' }),

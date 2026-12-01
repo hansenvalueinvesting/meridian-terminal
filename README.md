@@ -12,7 +12,7 @@ It uses free public data only, so quotes are delayed. It is a personal project, 
 
 You need a Mac and [Node.js](https://nodejs.org) 20 or newer. Everything runs on your own machine.
 
-**Get Meridian**
+**Get Meridian Terminal**
 
     git clone https://github.com/hansenvalueinvesting/meridian-terminal.git
     cd meridian-terminal
@@ -26,7 +26,7 @@ You need a Mac and [Node.js](https://nodejs.org) 20 or newer. Everything runs on
 
     npm run update
 
-Your settings and watchlist are kept in a separate folder and are never touched. Meridian checks for a newer version when it starts and tells you in the status bar; `UPDATE` inside the app shows the two version numbers.
+Your settings and watchlist are kept in a separate folder and are never touched. Meridian Terminal checks for a newer version when it starts and tells you in the status bar; `UPDATE` inside the app shows the two version numbers.
 
 ### Command list
 
@@ -34,11 +34,11 @@ Run these in the `meridian-terminal` folder.
 
 | Command | What it does |
 |---|---|
-| `npm install` | Install Meridian, once, after downloading it |
-| `npm start` | Start Meridian |
-| `npm run update` | Update to the latest version. Quit and start Meridian again afterwards |
+| `npm install` | Install Meridian Terminal, once, after downloading it |
+| `npm start` | Start Meridian Terminal |
+| `npm run update` | Update to the latest version. Quit and start Meridian Terminal again afterwards |
 | `npm run package` | Build a double-clickable `Meridian.app` in `dist/` |
-| `node server.js 7780` | Serve Meridian to browsers instead (phones, other computers) |
+| `node server.js 7780` | Serve Meridian Terminal to browsers instead (phones, other computers) |
 | `npm start -- --no-stats` | Start without adding to the global count of commands run |
 | `npm test` | Check every data feed |
 
@@ -62,7 +62,7 @@ Securities: `AAPL US EQUITY`, `SPX INDEX`, `EURUSD CURNCY`, `CL1 COMDTY`, or a f
 
 Keys: Esc = back · a number + Enter picks a numbered option · Cmd+1…4 switches panel · Cmd+G shows all four.
 
-## What Meridian sends
+## What Meridian Terminal sends
 
 One thing: how many commands were run, as a number added to a shared total, and a single count the first time it starts on a computer. No tickers, no watchlist, no names, no install id, no version.
 

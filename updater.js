@@ -19,8 +19,8 @@ async function check(app, force) {
   const out = {
     current, checkedAt: Date.now(), page: `https://github.com/${REPO}/commits/main`,
     how: app.isPackaged
-      ? 'This is a packaged copy. In the folder you cloned Meridian into, run:  npm run update   and then:  npm run package'
-      : 'Quit Meridian and run this in its folder:  npm run update   then start it again with:  npm start',
+      ? 'This is a packaged copy. In the folder you cloned Meridian Terminal into, run:  npm run update   and then:  npm run package'
+      : 'Quit Meridian Terminal and run this in its folder:  npm run update   then start it again with:  npm start',
   };
   try {
     const r = await fetch(FEED, { headers: { 'User-Agent': 'meridian-terminal' }, signal: AbortSignal.timeout(15000) });

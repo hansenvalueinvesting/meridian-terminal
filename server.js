@@ -38,7 +38,7 @@ const server = http.createServer(async (req, res) => {
       if (!same(k, KEY)) return send(res, 403, 'Wrong key', { 'Content-Type': 'text/plain' });
       return send(res, 302, '', { Location: '/', 'Set-Cookie': `mk=${KEY}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax`, 'Cache-Control': 'no-store' });
     }
-    if (!same(cookieKey(req), KEY)) return send(res, 401, 'Meridian: open the link that includes your access key on this device once.', { 'Content-Type': 'text/plain' });
+    if (!same(cookieKey(req), KEY)) return send(res, 401, 'Meridian Terminal: open the link that includes your access key on this device once.', { 'Content-Type': 'text/plain' });
 
     if (url.pathname === '/api') {
       if (req.method !== 'POST') return send(res, 405, 'POST only');
@@ -63,4 +63,4 @@ const server = http.createServer(async (req, res) => {
     fs.readFile(file, (err, buf) => (err ? send(res, 404, 'Not found') : send(res, 200, buf, { 'Content-Type': TYPES[path.extname(file)], 'Cache-Control': 'no-cache' })));
   } catch (e) { send(res, 500, 'Server error'); }
 });
-server.listen(PORT, '0.0.0.0', () => console.log(`Meridian server on port ${PORT}; data in ${DIR}`));
+server.listen(PORT, '0.0.0.0', () => console.log(`Meridian Terminal server on port ${PORT}; data in ${DIR}`));

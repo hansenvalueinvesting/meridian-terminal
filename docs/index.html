@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Meridian — a market terminal you run yourself</title>
-<meta name="description" content="Meridian is a keyboard-driven market terminal for personal use. Quotes, charts, financial statements, filings, macro data and news from free public sources.">
+<title>Meridian Terminal — a market terminal you run yourself</title>
+<meta name="description" content="Meridian Terminal is a keyboard-driven market terminal for personal use. Quotes, charts, financial statements, filings, macro data and news from free public sources.">
 <meta name="theme-color" content="#000000">
 <link rel="icon" type="image/svg+xml" href="logo.svg">
 <style>
@@ -101,7 +101,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
 <body>
 
 <nav id="bar" aria-label="Sections">
-  <a class="brand" href="#home"><img src="logo.svg" alt=""><span>MERIDIAN</span></a>
+  <a class="brand" href="#home"><img src="logo.svg" alt=""><span>MERIDIAN TERMINAL</span></a>
   <a class="tab on" href="#home" data-s="home"><b>1</b><span class="t">HOME</span></a>
   <a class="tab" href="#showcase" data-s="showcase"><b>2</b><span class="t">SHOWCASE</span></a>
   <a class="tab" href="#install" data-s="install"><b>3</b><span class="t">INSTALL</span></a>
@@ -117,9 +117,9 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
 <main>
 <section id="home">
   <div class="wrap">
-    <div class="cmd" aria-hidden="true"><span class="chip">MERIDIAN</span><span class="typed" id="typed"></span><span class="cursor"></span><span class="hint">type a security and a function, press Enter</span></div>
+    <div class="cmd" aria-hidden="true"><span class="chip">MERIDIAN TERMINAL</span><span class="typed" id="typed"></span><span class="cursor"></span><span class="hint">type a security and a function, press Enter</span></div>
     <h1>A market terminal you <em>run yourself.</em></h1>
-    <p class="sub">Meridian is a keyboard-driven terminal for your own desk. Type a ticker and a function code and get the screen: quotes, charts, financial statements, filings, macro data and news. It runs on your Mac and uses free public data, so there is no account and no subscription. Quotes are delayed.</p>
+    <p class="sub">Meridian Terminal is a keyboard-driven terminal for your own desk. Type a ticker and a function code and get the screen: quotes, charts, financial statements, filings, macro data and news. It runs on your Mac and uses free public data, so there is no account and no subscription. Quotes are delayed.</p>
     <div class="actions"><a class="go" href="#install">INSTALL &lt;GO&gt;</a><a class="key" href="#showcase">SEE THE SCREENS</a></div>
     <p class="count" id="count" aria-live="polite"></p>
     <div class="facts">
@@ -128,7 +128,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
       <div><b>0</b><span>accounts, keys or subscriptions</span></div>
       <div><b>3</b><span>commands to install</span></div>
     </div>
-    <div class="frame"><div class="cap"><span>Four panels in grid view: price graph, world indices, Treasury curve, US indicators</span><span>Cmd+G</span></div><img src="img/grid.png" width="1440" height="860" alt="Meridian with four panels open: an NVDA price chart, a table of world equity indices, the US Treasury yield curve and a table of US economic indicators"></div>
+    <div class="frame"><div class="cap"><span>Four panels in grid view: price graph, world indices, Treasury curve, US indicators</span><span>Cmd+G</span></div><img src="img/grid.png" width="1440" height="860" alt="Meridian Terminal with four panels open: an NVDA price chart, a table of world equity indices, the US Treasury yield curve and a table of US economic indicators"></div>
   </div>
 </section>
 
@@ -153,18 +153,18 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
   <div class="titlebar"><span class="code">INST</span> Install</div>
   <div class="wrap">
     <div class="steps">
-      <div class="step"><h3><b>1)</b> Get Meridian</h3><div class="in">
+      <div class="step"><h3><b>1)</b> Get Meridian Terminal</h3><div class="in">
         <p>Paste this into Terminal. If you don't have Node.js, get it from <a href="https://nodejs.org" rel="noopener">nodejs.org</a> first.</p>
         <div class="copy"><pre><i>$</i>git clone https://github.com/hansenvalueinvesting/meridian-terminal.git
 <i>$</i>cd meridian-terminal
 <i>$</i>npm install</pre><button type="button" data-copy="git clone https://github.com/hansenvalueinvesting/meridian-terminal.git&#10;cd meridian-terminal&#10;npm install">Copy</button></div>
       </div></div>
       <div class="step"><h3><b>2)</b> Start it</h3><div class="in">
-        <p>Meridian opens in its own window. Type <span style="color:var(--yellow)">HELP</span> and press Enter for the function list.</p>
+        <p>Meridian Terminal opens in its own window. Type <span style="color:var(--yellow)">HELP</span> and press Enter for the function list.</p>
         <div class="copy"><pre><i>$</i>npm start</pre><button type="button" data-copy="npm start">Copy</button></div>
       </div></div>
       <div class="step update"><h3><b>3)</b> Updating</h3><div class="in">
-        <p>Meridian checks for a newer version when it starts and says so in its status bar. To update, quit it, run this in the <span style="color:var(--white)">meridian-terminal</span> folder, then start it again. Your settings and watchlist are kept in a separate folder and are not touched.</p>
+        <p>Meridian Terminal checks for a newer version when it starts and says so in its status bar. To update, quit it, run this in the <span style="color:var(--white)">meridian-terminal</span> folder, then start it again. Your settings and watchlist are kept in a separate folder and are not touched.</p>
         <div class="copy"><pre><i>$</i>npm run update</pre><button type="button" data-copy="npm run update">Copy</button></div>
       </div></div>
     </div>
@@ -198,7 +198,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
     document.getElementById('s-text').textContent = s[4];
     document.getElementById('s-type').textContent = s[2] + ' <GO>';
     document.getElementById('s-cap').textContent = s[5];
-    var img = document.getElementById('s-img'); img.src = 'img/' + s[3] + '.png'; img.alt = 'Meridian screen: ' + s[5];
+    var img = document.getElementById('s-img'); img.src = 'img/' + s[3] + '.png'; img.alt = 'Meridian Terminal screen: ' + s[5];
   }
   S.forEach(function (s, i) {
     var b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab');
@@ -239,7 +239,7 @@ footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wr
   fetch('https://uhnvmozjjjgpgaltsbwz.supabase.co/rest/v1/rpc/meridian_stats?apikey=sb_publishable_0GmClbONuhRyEoH588ArXQ__IxXW3YS').then(function (r) { return r.ok ? r.json() : null; }).then(function (t) {
     var n = t && Number(t.commands); if (!Number.isFinite(n) || n < 1) return;
     var c = document.getElementById('count'), b = document.createElement('b'); b.textContent = n.toLocaleString('en-US');
-    c.appendChild(b); c.appendChild(document.createTextNode(' commands run so far, across everyone using Meridian.'));
+    c.appendChild(b); c.appendChild(document.createTextNode(' commands run so far, across everyone using Meridian Terminal.'));
   }).catch(function () {});
 
   // current version, read from the repository

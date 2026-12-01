@@ -1,6 +1,6 @@
 // Meridian's one piece of telemetry: two shared totals.
 //   commands - how many functions were run (a number only: not which, not for what security)
-//   installs - one, the first time Meridian starts on a computer
+//   installs - one, the first time Meridian Terminal starts on a computer
 // Nothing else is sent: no tickers, no watchlist, no install id, no version.
 // Turn it off with `npm start -- --no-stats`, MERIDIAN_NO_STATS=1, or SET STATS OFF inside the app.
 const fs = require('fs');
@@ -29,7 +29,7 @@ class Stats {
     first.unref(); regular.unref(); this.timers.push(first, regular);
   }
   async stop() { for (const t of this.timers) clearTimeout(t); this.timers = []; await this.flush(); }
-  // Failures are silent: Meridian works the same offline, and the count waits for the next attempt.
+  // Failures are silent: Meridian Terminal works the same offline, and the count waits for the next attempt.
   flush() {
     if (!this.enabled || (this.pending === 0 && this.installReported)) return this.sending || Promise.resolve();
     if (!this.sending) this.sending = this.send().finally(() => { this.sending = null; });

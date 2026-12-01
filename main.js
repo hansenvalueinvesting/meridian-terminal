@@ -11,7 +11,7 @@ let win;
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1500, height: 950, minWidth: 900, minHeight: 600, backgroundColor: '#000000', title: 'Meridian',
+    width: 1500, height: 950, minWidth: 900, minHeight: 600, backgroundColor: '#000000', title: 'Meridian Terminal',
     show: !process.env.MERIDIAN_SHOTS,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
@@ -65,7 +65,7 @@ app.whenReady().then(() => {
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(tpl));
   if (app.dock) { try { app.dock.setIcon(path.join(__dirname, 'renderer', 'icon.png')); } catch (e) { /* icon is optional */ } }
-  app.setAboutPanelOptions({ applicationName: 'Meridian', applicationVersion: app.getVersion(), copyright: 'Personal market terminal. Free public data; quotes are delayed.', iconPath: path.join(__dirname, 'renderer', 'icon.png') });
+  app.setAboutPanelOptions({ applicationName: 'Meridian Terminal', applicationVersion: app.getVersion(), copyright: 'Personal market terminal. Free public data; quotes are delayed.', iconPath: path.join(__dirname, 'renderer', 'icon.png') });
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
