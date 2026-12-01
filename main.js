@@ -44,7 +44,6 @@ app.whenReady().then(() => {
   ipcMain.handle('api', async (_e, name, args) => {
     try {
       if (name === 'updateInfo') return { value: await updater.check(app, !!(args && args[0])) };
-      if (name === 'updateInstall') return { value: await updater.install(app) };
     } catch (e) { return { __error: e.message || String(e) }; }
     if (!API.includes(name)) return { __error: 'Unknown call ' + name };
     try { return { value: await data[name](...(args || [])) }; }

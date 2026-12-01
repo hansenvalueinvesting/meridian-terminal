@@ -22,7 +22,7 @@ You need a Mac and [Node.js](https://nodejs.org) 20 or newer. Everything runs on
 
     npm run update
 
-Your settings and watchlist are kept in a separate folder and are never touched. Meridian checks for a newer version when it starts and tells you in the status bar; `UPDATE` inside the app shows what changed.
+Your settings and watchlist are kept in a separate folder and are never touched. Meridian checks for a newer version when it starts and tells you in the status bar; `UPDATE` inside the app shows the two version numbers.
 
 ### Command list
 
@@ -73,7 +73,3 @@ Settings and cached filings are kept in `~/Library/Application Support/Meridian`
     node server.js 7780
 
 serves the same terminal to browsers, with a phone layout. The first start writes an access key to `~/Library/Application Support/Meridian/server-key`; open `http://<host>:7780/?k=<key>` once per device. Keep it on a private network.
-
-### Releasing
-
-Set the version in `package.json`, commit, then push a matching tag (`v0.2.0`). The workflow in `.github/workflows/release.yml` builds the app and publishes the release that the in-app updater reads.

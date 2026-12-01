@@ -102,4 +102,4 @@ say(after === before.version ? `Meridian was updated (still version ${after}, wi
 say("Your settings and watchlist were not touched.");
 say();
 say("To use the new version, quit Meridian if it is open, then run `npm start`.");
-say(`What changed: ${repoUrl()}/releases`);
+say(`What changed: ${repoUrl()}/commits/main`);

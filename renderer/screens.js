@@ -427,21 +427,14 @@
     code: 'UPDATE', title: 'Software Update', group: 'System', alias: ['UPD'], example: 'UPDATE',
     async run(p, ctx) {
       const u = await T.call('updateInfo', true); if (!ctx.ok()) return;
-      if (u.web) { p.setBody(el('div', { class: 'note', text: `Web version ${u.current}. It is updated on the computer that serves it (git pull in its folder, then restart the service).` })); return; }
-      const rows = [['Installed version', u.current], ['Newest release', u.latest || span('g', 'none published')], u.published ? ['Published', F.local(Date.parse(u.published))] : null, u.size ? ['Download size', F.big(u.size, 0) + 'B'] : null];
+      if (u.web) { p.setBody(el('div', { class: 'note', text: `Web version ${u.current}. It is updated on the computer that serves it: npm run update in its folder, then restart the service.` })); return; }
       const status = el('div', { class: 'note' });
-      const kids = [box('Meridian', null, kv(rows)), status];
       if (u.error) status.textContent = u.error;
-      else if (!u.newer) status.textContent = u.note || 'You have the newest version.';
-      else {
-        status.textContent = u.canInstall ? 'A newer version is available. Option 1 downloads it, checks it against its published checksum, replaces this app and restarts it.' : u.why;
-        if (u.notes) kids.push(box('Release notes', 'v' + u.latest, el('div', { class: 'note', style: 'white-space:pre-wrap;color:#f2f2f2', text: u.notes })));
-        const opts = [];
-        if (u.canInstall) opts.push({ label: 'Install and restart', run: async () => { p.setOptions([]); status.textContent = 'Downloading and checking the new version… the app will restart by itself.'; try { await T.call('updateInstall'); status.textContent = 'Restarting…'; } catch (e) { status.textContent = e.message; p.message(e.message, true); } } });
-        opts.push({ label: 'Open release page', run: () => T.open(u.page) });
-        p.setOptions(opts);
-      }
-      p.setBody(kids);
+      else if (!u.newer) status.textContent = 'You have the newest version.';
+      else { status.style.color = '#f2f2f2'; status.textContent = `Version ${u.latest} is available. ${u.how}`; }
+      p.setOptions([{ label: 'See what changed', run: () => T.open(u.page) }]);
+      p.setBody([box('Meridian', null, kv([['Installed version', u.current], ['Newest version', u.latest || span('g', 'unknown')]])), status,
+        el('div', { class: 'note', text: 'Updating changes only the program. Your settings and watchlist are kept in a separate folder and are not touched.' })]);
     },
   });
   register({
