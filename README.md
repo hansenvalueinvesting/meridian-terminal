@@ -4,11 +4,19 @@ A keyboard-driven market terminal for personal use: type a security and a functi
 
 It uses free public data only, so quotes are delayed. It is a personal project, not affiliated with or endorsed by Bloomberg or any data provider, and nothing in it is investment advice.
 
-## Download (Mac, Apple silicon)
+## Install (Mac, Apple silicon)
+
+Paste this into Terminal:
+
+    curl -fsSL https://raw.githubusercontent.com/hansenvalueinvesting/meridian-terminal/main/install.sh | bash
+
+It downloads the newest release, checks it against its published checksum, puts Meridian in your Applications folder and opens it. Read [install.sh](install.sh) first if you like to see what a script does before running it.
+
+### Manual download
 
 1. Get `Meridian-darwin-arm64.zip` from the [latest release](https://github.com/hansenvalueinvesting/meridian-terminal/releases/latest).
 2. Unzip it and move **Meridian** into your Applications folder.
-3. The app is not signed with an Apple developer certificate, so the first launch is blocked. Open it once, then go to System Settings → Privacy & Security and choose **Open Anyway**.
+3. The app is not signed with an Apple developer certificate, so a copy downloaded in a browser is blocked on first launch. Open it once, then go to System Settings → Privacy & Security and choose **Open Anyway**.
 
 ### Updates
 
