@@ -214,13 +214,13 @@
   function newsTable(p, items) {
     if (!items.length) return el('div', { class: 'note', text: 'No stories found' });
     return el('table', { class: 'news' }, items.map((n, k) => el('tr', { class: 'click', onclick: () => T.open(n.link) },
-      el('td', { class: 'n', text: String(k + 1) }), el('td', { class: 't', text: n.time ? F.local(n.time) : '' }), el('td', { class: 's', text: n.source }), el('td', { class: 'w', text: n.title }))));
+      el('td', { class: 'n', text: String(k + 1) }), el('td', { class: 't', text: n.time ? F.local(n.time) : '' }), n.topic ? el('td', { class: 'tp', text: n.topic }) : null, el('td', { class: 's', text: n.source }), el('td', { class: 'w', text: n.title }))));
   }
-  const TOPICS = [['TOP', 'Business'], ['WORLD', 'World'], ['TECH', 'Technology'], ['US', 'US'], ['SCIENCE', 'Science']];
+  const TOPICS = [['ALL', 'All'], ['TOP', 'Business'], ['WORLD', 'World'], ['TECH', 'Technology'], ['US', 'US'], ['SCIENCE', 'Science']];
   register({
     code: 'TOP', title: 'Top News', group: 'News', alias: ['N'], example: 'TOP',
     async run(p, ctx) {
-      const topic = TOPICS.some(t => t[0] === ctx.args[0]) ? ctx.args[0] : 'TOP';
+      const topic = TOPICS.some(t => t[0] === ctx.args[0]) ? ctx.args[0] : 'ALL';
       const load = async () => { const items = await T.call('news', { topic }); if (!ctx.ok()) return; p.setBody(newsTable(p, items)); p.message(`${items.length} stories · updated ${F.local(Date.now())} · click to open in your browser`); };
       p.setOptions(TOPICS.map(t => ({ label: t[1], on: t[0] === topic, run: () => ctx.redo(t[0]) })));
       await load(); p.every(180000, load);
@@ -250,7 +250,7 @@
   async function board(p, ctx, groups, dec) {
     const syms = groups.flatMap(g => g.rows.map(r => r[1]));
     const tbody = el('tbody');
-    const table = el('table', null, el('thead', null, el('tr', null, el('th', { class: 'l', text: 'Name' }), ['Last', 'Net Chg', '% Chg', 'Today', 'Day Low', 'Day High', '52W Low', '52W High', 'Time'].map(h => el('th', { text: h })))), tbody);
+    const table = el('table', { class: 'board' }, el('thead', null, el('tr', null, el('th', { class: 'l', text: 'Name' }), ['Last', 'Net Chg', '% Chg', 'Today', 'Day Low', 'Day High', '52W Low', '52W High', 'Time'].map(h => el('th', { text: h })))), tbody);
     const sparks = {};
     const paint = qs => {
       const by = Object.fromEntries(qs.map(q => [q.symbol.toUpperCase(), q]));
@@ -349,7 +349,7 @@
     code: 'ECO', title: 'US Economic Indicators', group: 'Macro', example: 'ECO',
     async run(p, ctx) {
       const groups = await T.call('eco'); if (!ctx.ok()) return;
-      p.setBody(el('table', null, el('tr', null, el('th', { class: 'l', text: 'Indicator' }), ['Latest', 'Prior', 'Change', 'Trend (24 obs)', 'Period'].map(h => el('th', { text: h })), el('th', { class: 'l', text: 'FRED series' })),
+      p.setBody(el('table', { class: 'eco' }, el('tr', null, el('th', { class: 'l', text: 'Indicator' }), ['Latest', 'Prior', 'Change', 'Trend (24 obs)', 'Period'].map(h => el('th', { text: h })), el('th', { class: 'l', text: 'FRED series' })),
         groups.flatMap(g => [el('tr', { class: 'grp' }, el('td', { colspan: 7, text: g.name })), ...g.items.map(it => it.error
           ? el('tr', null, el('td', { class: 'lab', text: it.label }), el('td', { class: 'l g', colspan: 6, text: it.error }))
           : el('tr', { class: 'click', onclick: () => p.exec('ECST ' + it.id) }, el('td', { class: 'lab', text: it.label }), el('td', { class: 'y', text: F.num(it.last, it.dec) + it.unit }), el('td', { text: F.num(it.prev, it.dec) + it.unit }),

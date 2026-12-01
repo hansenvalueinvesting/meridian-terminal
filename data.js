@@ -280,6 +280,15 @@ function parseRss(xml) {
 }
 const TOPICS = { TOP: 'BUSINESS', BUSINESS: 'BUSINESS', WORLD: 'WORLD', TECH: 'TECHNOLOGY', US: 'NATION', SCIENCE: 'SCIENCE' };
 async function news({ query, topic } = {}) {
+  // ALL: every topic merged into one feed, newest first, the same story listed once
+  if (!query && String(topic || '').toUpperCase() === 'ALL') {
+    const names = [['Business', 'TOP'], ['World', 'WORLD'], ['Tech', 'TECH'], ['US', 'US'], ['Science', 'SCIENCE']];
+    const lists = await Promise.all(names.map(([label, t]) => news({ topic: t }).then(items => items.map(i => Object.assign({}, i, { topic: label }))).catch(() => [])));
+    const seen = new Set(); const out = [];
+    for (const it of lists.flat().sort((x, y) => (y.time || 0) - (x.time || 0))) { const k = it.title.toLowerCase(); if (seen.has(k)) continue; seen.add(k); out.push(it); }
+    if (!out.length) throw new Error('No news could be loaded');
+    return out.slice(0, 200);
+  }
   let url;
   if (query) url = `https://news.google.com/rss/search?q=${encodeURIComponent(query + ' when:14d')}&hl=en-US&gl=US&ceid=US:en`;
   else url = `https://news.google.com/rss/headlines/section/topic/${TOPICS[(topic || 'TOP').toUpperCase()] || 'BUSINESS'}?hl=en-US&gl=US&ceid=US:en`;

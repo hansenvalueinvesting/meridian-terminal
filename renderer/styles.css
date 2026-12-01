@@ -83,3 +83,22 @@ html.web #status { height: calc(20px + env(safe-area-inset-bottom)); padding-bot
 .upd { background: var(--amber); color: #000; padding: 0 6px; cursor: pointer; }
 
 #status > span { overflow: hidden; text-overflow: ellipsis; } #status-left { flex: none; max-width: 70%; margin-right: 16px; }
+
+/* ---------- layouts follow the width of the panel, not the window ---------- */
+.body { container-type: inline-size; container-name: panel; }
+.cols > *, .cols > * > * { min-width: 0; }
+.box { overflow: hidden; } .box .in { overflow-x: auto; }
+.kv { table-layout: fixed; } .kv td:first-child { width: 42%; white-space: normal; } .kv td:last-child { white-space: normal; overflow-wrap: anywhere; }
+.news td.tp { white-space: nowrap; color: var(--amber-dim); width: 70px; }
+@container panel (max-width: 900px) {
+  .cols.c2, .cols.c3 { grid-template-columns: 1fr; }
+  .board th:nth-child(8), .board td:nth-child(8), .board th:nth-child(9), .board td:nth-child(9) { display: none; }
+  .eco th:nth-child(7), .eco td:nth-child(7) { display: none; }
+  .news td.s { width: 120px; max-width: 120px; }
+}
+@container panel (max-width: 620px) {
+  .board th:nth-child(6), .board td:nth-child(6), .board th:nth-child(7), .board td:nth-child(7), .board th:nth-child(10), .board td:nth-child(10) { display: none; }
+  .eco th:nth-child(6), .eco td:nth-child(6), .eco th:nth-child(3), .eco td:nth-child(3) { display: none; }
+  .news td.tp { display: none; } .news td.t { width: 70px; white-space: normal; }
+  td, th { padding: 1px 5px; }
+}

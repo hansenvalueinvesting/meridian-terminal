@@ -22,7 +22,8 @@ function createWindow() {
 // Test mode: MERIDIAN_SHOTS='[["AAPL DES",4000], ...]' MERIDIAN_SHOT_DIR=... runs commands and saves a picture of each.
 async function shots() {
   const list = JSON.parse(process.env.MERIDIAN_SHOTS); const dir = process.env.MERIDIAN_SHOT_DIR || process.cwd();
-  win.setContentSize(1500, 950); win.showInactive();
+  const [sw, sh] = (process.env.MERIDIAN_SHOT_SIZE || '1500x950').split('x').map(Number);
+  win.setMinimumSize(400, 300); win.setContentSize(sw, sh); win.showInactive();
   const wait = ms => new Promise(r => setTimeout(r, ms));
   await wait(1500);
   let i = 0;
