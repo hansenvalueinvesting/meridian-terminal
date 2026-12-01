@@ -1,10 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <rect x="28" y="28" width="456" height="456" rx="100" fill="#000"/>
   <rect x="28" y="28" width="456" height="456" rx="100" fill="none" stroke="#3a2a10" stroke-width="6"/>
-  <g fill="none" stroke="#ffa028" stroke-width="22" stroke-linecap="round">
-    <circle cx="256" cy="256" r="150"/>
-    <ellipse cx="256" cy="256" rx="60" ry="150"/>
-    <path d="M106 256h300"/>
-    <path d="M256 84v344" stroke-width="28"/>
+  <g transform="translate(96 112) scale(5)" fill="none" stroke="#ffa028" stroke-width="5">
+    <path d="M4 44h56"/>
+    <path d="M12 44a20 20 0 0 1 40 0"/>
+    <path d="M32 6v10M10 14l6 7M54 14l-6 7"/>
   </g>
 </svg>
