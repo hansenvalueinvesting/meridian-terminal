@@ -1,4 +1,4 @@
-# Meridian
+# Meridian Terminal
 
 A keyboard-driven market terminal for personal use: type a security and a function code, press Enter. Black screen, amber text, four panels.
 
