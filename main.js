@@ -41,10 +41,13 @@ async function shots() {
   app.exit(0);
 }
 
+// MERIDIAN_DATA: keep settings somewhere else (used by tests so they do not touch the real folder)
+if (process.env.MERIDIAN_DATA) app.setPath('userData', process.env.MERIDIAN_DATA);
+
 app.whenReady().then(() => {
   data.init(app.getPath('userData'));
   // test runs (MERIDIAN_SHOTS) never count
-  stats = new Stats({ file: path.join(app.getPath('userData'), 'stats.json'), disabled: disabledByFlag() || !!process.env.MERIDIAN_SHOTS, isOff: () => !!data.getSettings().statsOff });
+  stats = new Stats({ file: path.join(app.getPath('userData'), 'stats.json'), disabled: disabledByFlag() || (!!process.env.MERIDIAN_SHOTS && !process.env.MERIDIAN_TEST_STATS), isOff: () => !!data.getSettings().statsOff });
   stats.start();
   // Failures the user can expect (unknown ticker, a feed being down) go back as data so the panel can show them.
   ipcMain.handle('api', async (_e, name, args) => {
