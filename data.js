@@ -345,7 +345,8 @@ function loadFullTickerList() {
 async function fetchFullTickerList() {
   try {
     const j = await http('https://www.sec.gov/files/company_tickers.json', { ua: secUa(), type: 'json' });
-    for (const k of Object.keys(j)) cikMap[String(j[k].ticker).toUpperCase()] = { cik: j[k].cik_str, name: j[k].title };
+    // the SEC lists companies largest first, so the position doubles as a rough size rank
+    for (const k of Object.keys(j)) cikMap[String(j[k].ticker).toUpperCase()] = { cik: j[k].cik_str, name: j[k].title, rank: +k };
     if (dataDir) fs.writeFileSync(path.join(dataDir, 'cache', 'cik.json'), JSON.stringify(cikMap));
   } catch (e) { /* SEC refuses this file to clients without a contact address; the seed list still works */ }
 }
@@ -699,6 +700,130 @@ async function keyStats(symbol) {
   };
 }
 
+// ---------- screener and peers (SEC XBRL frames: one figure for every filer in one request) ----------
+async function frame(tag, unit, period) {
+  return diskCached(`frame-${tag}-${period}.json`, 24 * 3600000, () => secLimit(async () => {
+    try {
+      const j = await http(`https://data.sec.gov/api/xbrl/frames/us-gaap/${tag}/${unit}/${period}.json`, { ua: secUa(), type: 'json', timeout: 40000 });
+      return (j.data || []).map(x => [x.cik, x.val, x.end]);
+    } catch (e) { if (e.status === 404) return []; throw e; }
+  }));
+}
+const FLOWS = { rev1: 'RevenueFromContractWithCustomerExcludingAssessedTax', rev2: 'Revenues', ni: 'NetIncomeLoss', ni2: 'ProfitLoss', op: 'OperatingIncomeLoss', gp: 'GrossProfit', cfo: 'NetCashProvidedByUsedInOperatingActivities', capex: 'PaymentsToAcquirePropertyPlantAndEquipment', eps: 'EarningsPerShareDiluted' };
+const INSTANTS = { assets: 'Assets', eq: 'StockholdersEquity', debt: 'LongTermDebtNoncurrent' };
+
+async function buildUniverse() {
+  await loadFullTickerList();
+  const byCik = new Map(); // cik -> best ticker
+  for (const [t, v] of Object.entries(cikMap)) { const cur = byCik.get(v.cik); const rank = v.rank ?? 1e9; if (!cur || rank < cur.rank || (rank === cur.rank && t.length < cur.t.length)) byCik.set(v.cik, { t, n: v.name, rank }); }
+  const now = new Date(); const y = now.getUTCFullYear(); const years = [y, y - 1, y - 2];
+  const quarters = []; { let qy = y, q = Math.floor(now.getUTCMonth() / 3); for (let i = 0; i < 5; i++) { if (q === 0) { q = 4; qy--; } quarters.push(`CY${qy}Q${q}I`); q--; } } // the five latest finished quarters, newest first
+  const flow = {}, inst = {};
+  await Promise.all([
+    ...Object.entries(FLOWS).flatMap(([k, tag]) => years.map(async yr => { (flow[k] = flow[k] || {})[yr] = new Map((await frame(tag, k === 'eps' ? 'USD-per-shares' : 'USD', 'CY' + yr)).map(x => [x[0], x])); })),
+    ...Object.entries(INSTANTS).flatMap(([k, tag]) => quarters.map(async (p, i) => { (inst[k] = inst[k] || [])[i] = new Map((await frame(tag, 'USD', p)).map(x => [x[0], x])); })),
+  ]);
+  const rows = [];
+  for (const [cik, id] of byCik) {
+    const has = yr => flow.ni[yr].has(cik) || flow.ni2[yr].has(cik) || flow.rev1[yr].has(cik) || flow.rev2[yr].has(cik);
+    const Y = has(years[0]) ? years[0] : has(years[1]) ? years[1] : null; if (!Y) continue;
+    const f = (k, yr) => { const x = flow[k][yr] && flow[k][yr].get(cik); return x ? x[1] : null; };
+    const rev = yr => { const a = f('rev1', yr), b = f('rev2', yr); return a == null ? b : b == null ? a : Math.max(a, b); };
+    const latest = k => { for (const m of inst[k]) { const x = m && m.get(cik); if (x) return x[1]; } return null; };
+    const end = (flow.ni[Y].get(cik) || flow.ni2[Y].get(cik) || flow.rev1[Y].get(cik) || flow.rev2[Y].get(cik))[2];
+    rows.push({ cik, t: id.t, n: id.n, rank: id.rank, fy: end, rev: rev(Y), revP: rev(Y - 1), ni: f('ni', Y) ?? f('ni2', Y), niP: f('ni', Y - 1) ?? f('ni2', Y - 1), op: f('op', Y), gp: f('gp', Y), cfo: f('cfo', Y), capex: f('capex', Y), eps: f('eps', Y), assets: latest('assets'), eq: latest('eq'), debt: latest('debt') });
+  }
+  if (rows.length < 50) throw new Error('The SEC screening data could not be loaded. If company lookups also fail, run SET EMAIL <address> once.');
+  return { built: Date.now(), rows };
+}
+let uniMem = null;
+async function universe() {
+  if (uniMem && Date.now() - uniMem.t < 6 * 3600000) return uniMem.v;
+  const v = await diskCached('universe.json', 24 * 3600000, buildUniverse);
+  uniMem = { t: Date.now(), v }; return v;
+}
+const pctOf = (a, b) => (a != null && b ? (a / b) * 100 : null);
+const grow = (a, b) => (a != null && b ? (a / Math.abs(b) - Math.sign(b)) * 100 : null);
+function metrics(r) {
+  const fcf = r.cfo != null ? r.cfo - (r.capex || 0) : null;
+  return {
+    cik: r.cik, symbol: r.t, name: r.n, rank: r.rank, fy: r.fy, REV: r.rev, NI: r.ni, EPS: r.eps, FCF: fcf, EQ: r.eq,
+    REVG: grow(r.rev, r.revP), NIG: grow(r.ni, r.niP), GM: pctOf(r.gp, r.rev), OPM: pctOf(r.op, r.rev), NM: pctOf(r.ni, r.rev), FCFM: pctOf(fcf, r.rev),
+    ROE: r.eq > 0 ? pctOf(r.ni, r.eq) : null, ROA: pctOf(r.ni, r.assets), DE: r.debt != null && r.eq > 0 ? r.debt / r.eq : null,
+  };
+}
+// price-based figures need a quote per company, so they are only worked out for a short list
+async function addPrices(list) {
+  // one request per company: two years of weekly bars carry the last price and any recent split
+  const qs = await Promise.all(list.map(m => rawChart(m.symbol, '2y', '1wk', true).catch(() => null)));
+  list.forEach((m, i) => {
+    const res = qs[i]; const price = res && res.meta && res.meta.regularMarketPrice; if (price == null) return;
+    const q = { price };
+    m.price = price; m.currency = res.meta.currency;
+    // EPS in the filing is per pre-split share if a split came after the fiscal year was reported (about two months after its end)
+    const cut = Date.parse(m.fy) + 60 * DAY; let k = 1;
+    for (const sp of Object.values((res.events && res.events.splits) || {})) if (sp.date * 1000 > cut && sp.numerator > 0 && sp.denominator > 0) k *= sp.numerator / sp.denominator;
+    if (k !== 1 && m.EPS != null) { m.EPS = m.EPS / k; m.splitAdj = true; }
+    const shares = m.NI && m.EPS && m.NI / m.EPS > 0 ? m.NI / m.EPS : null; // diluted share count implied by the filing
+    m.MCAP = shares ? shares * q.price : null;
+    m.PE = m.EPS > 0 ? q.price / m.EPS : null; m.PS = m.MCAP && m.REV > 0 ? m.MCAP / m.REV : null; m.PB = m.MCAP && m.EQ > 0 ? m.MCAP / m.EQ : null;
+    m.FCFY = m.MCAP && m.FCF != null ? (m.FCF / m.MCAP) * 100 : null;
+  });
+  return list;
+}
+const SCREEN_FIELDS = ['REV', 'NI', 'EPS', 'FCF', 'REVG', 'NIG', 'GM', 'OPM', 'NM', 'FCFM', 'ROE', 'ROA', 'DE'];
+const PRICE_FIELDS = ['MCAP', 'PE', 'PS', 'PB', 'FCFY'];
+const SHOW = 60, PRICE_POOL = 200;
+async function screen(spec = {}) {
+  const filters = (spec.filters || []).filter(f => Array.isArray(f) && [...SCREEN_FIELDS, ...PRICE_FIELDS].includes(f[0]) && ['>', '<', '>=', '<='].includes(f[1]) && Number.isFinite(f[2]));
+  const u = await universe();
+  let list = u.rows.map(metrics);
+  if (spec.sic) { const members = new Set(await sicMembers(spec.sic)); list = list.filter(m => members.has(m.cik)); }
+  const test = (m, [f, op, v]) => { const x = m[f]; if (x == null) return false; return op === '>' ? x > v : op === '<' ? x < v : op === '>=' ? x >= v : x <= v; };
+  const fund = filters.filter(f => SCREEN_FIELDS.includes(f[0])), priced = filters.filter(f => PRICE_FIELDS.includes(f[0]));
+  list = list.filter(m => fund.every(f => test(m, f)));
+  const sortKey = [...SCREEN_FIELDS, ...PRICE_FIELDS].includes(spec.sort) ? spec.sort : null; const dir = spec.asc ? 1 : -1;
+  const order = arr => (sortKey ? arr.sort((a, b) => (a[sortKey] == null) - (b[sortKey] == null) || dir * (a[sortKey] - b[sortKey])) : arr.sort((a, b) => a.rank - b.rank));
+  const fundMatches = list.length; let checked = null;
+  const needPrices = priced.length || PRICE_FIELDS.includes(sortKey);
+  if (needPrices) {
+    // price filters: take the largest matches, quote them, then filter
+    list = list.sort((a, b) => a.rank - b.rank).slice(0, PRICE_POOL); checked = list.length;
+    await addPrices(list); list = order(list.filter(m => priced.every(f => test(m, f))));
+  } else list = order(list);
+  const total = list.length; list = list.slice(0, SHOW);
+  if (!needPrices) await addPrices(list);
+  return { rows: list, total, fundMatches, checked, universe: u.rows.length, built: u.built, filters, sort: sortKey, asc: !!spec.asc, sic: spec.sic || null };
+}
+
+// every filer the SEC lists under one industry (SIC) code
+async function sicMembers(sic) {
+  sic = String(sic).replace(/\D/g, ''); if (!sic) throw new Error('An industry (SIC) code is a number, for example 3674 for semiconductors');
+  return diskCached(`sic-${sic}.json`, 7 * 24 * 3600000, async () => {
+    const out = [];
+    for (let start = 0; start < 3000; start += 100) {
+      const xml = await secLimit(() => http(`https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&SIC=${sic}&type=10-K&dateb=&owner=include&count=100&start=${start}&output=atom`, { ua: secUa(), timeout: 30000 }));
+      const found = [...xml.matchAll(/<cik>(\d+)<\/cik>/g)].map(m => +m[1]);
+      out.push(...found); if (found.length < 100) break;
+    }
+    return out;
+  });
+}
+async function peers(symbol) {
+  const cik = +(await cikFor(symbol));
+  const prof = await profile(symbol);
+  if (!prof.sic) throw new Error(`${prof.name} has no industry code at the SEC, so peers cannot be found`);
+  const [u, members] = await Promise.all([universe(), sicMembers(prof.sic)]);
+  const set = new Set(members);
+  const all = u.rows.filter(r => set.has(r.cik) || r.cik === cik).map(metrics).sort((a, b) => a.rank - b.rank);
+  const me = all.find(m => m.cik === cik);
+  let list = all.slice(0, 15); if (me && !list.includes(me)) list = [...list.slice(0, 14), me];
+  await addPrices(list);
+  const median = k => { const v = list.map(m => m[k]).filter(x => x != null && Number.isFinite(x)).sort((a, b) => a - b); return v.length ? (v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2) : null; };
+  const med = {}; for (const k of ['MCAP', 'PE', 'PS', 'PB', 'FCFY', 'REVG', 'NIG', 'GM', 'OPM', 'NM', 'ROE', 'DE']) med[k] = median(k);
+  return { symbol: me ? me.symbol : normTicker(symbol), cik, name: prof.name, sic: prof.sic, industry: prof.industry, inIndustry: all.length, rows: list, median: med, covered: !!me };
+}
+
 // name search over whatever filer list we have
 async function search(text) {
   const q = String(text).toUpperCase().trim(); if (!q) return [];
@@ -714,6 +839,6 @@ async function search(text) {
 
 module.exports = {
   init, getSettings, setSetting, RANGES: Object.keys(RANGES),
-  chart, quote, quotes, spark, performance, dividends, fred, yieldCurve, eco, news, profile, filings, financials, keyStats, search,
+  chart, quote, quotes, spark, performance, dividends, fred, yieldCurve, eco, news, profile, filings, financials, keyStats, search, screen, peers,
   _internal: { buildStatements, parseRss, transform, cikMap, splitFactor, ttmOf },
 };

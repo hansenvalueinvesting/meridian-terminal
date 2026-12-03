@@ -22,7 +22,7 @@ try { KEY = fs.readFileSync(keyFile, 'utf8').trim(); } catch (e) { KEY = ''; }
 if (!/^[a-f0-9]{32}$/.test(KEY)) { KEY = crypto.randomBytes(16).toString('hex'); fs.writeFileSync(keyFile, KEY + '\n', { mode: 0o600 }); }
 const same = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 
-const API = ['chart', 'quote', 'quotes', 'spark', 'performance', 'dividends', 'fred', 'yieldCurve', 'eco', 'news', 'profile', 'filings', 'financials', 'keyStats', 'search', 'getSettings', 'setSetting'];
+const API = ['chart', 'quote', 'quotes', 'spark', 'performance', 'dividends', 'fred', 'yieldCurve', 'eco', 'news', 'profile', 'filings', 'financials', 'keyStats', 'search', 'screen', 'peers', 'getSettings', 'setSetting'];
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
 const ROOT = path.join(__dirname, 'renderer');
 const HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY' };

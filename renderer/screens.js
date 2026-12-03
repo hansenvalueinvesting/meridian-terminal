@@ -26,7 +26,7 @@
       if (!ctx.ok()) return;
       p.setOptions([
         { label: 'GP Chart', run: () => p.exec('GP') }, { label: 'GIP Intraday', run: () => p.exec('GIP') }, { label: 'HP Prices', run: () => p.exec('HP') },
-        ...(ctx.sec.kind === 'equity' ? [{ label: 'FA Financials', run: () => p.exec('FA') }, { label: 'DVD Dividends', run: () => p.exec('DVD') }, { label: 'CF Filings', run: () => p.exec('CF') }] : []),
+        ...(ctx.sec.kind === 'equity' ? [{ label: 'FA Financials', run: () => p.exec('FA') }, { label: 'DVD Dividends', run: () => p.exec('DVD') }, { label: 'RV Peers', run: () => p.exec('RV') }, { label: 'CF Filings', run: () => p.exec('CF') }] : []),
         { label: 'CN News', run: () => p.exec('CN') },
       ]);
       const pos52 = q.high52 > q.low52 ? Math.max(0, Math.min(100, (q.price - q.low52) / (q.high52 - q.low52) * 100)) : 50;
@@ -446,6 +446,60 @@
     },
   });
 
+  // ================= screener / peers =================
+  const SCR_FIELDS = [['REV', 'Revenue'], ['NI', 'Net income'], ['REVG', 'Revenue growth %'], ['NIG', 'Net income growth %'], ['GM', 'Gross margin %'], ['OPM', 'Operating margin %'], ['NM', 'Net margin %'], ['FCFM', 'FCF margin %'], ['ROE', 'Return on equity %'], ['ROA', 'Return on assets %'], ['DE', 'LT debt / equity'], ['EPS', 'EPS diluted'], ['FCF', 'Free cash flow'],
+    ['MCAP', 'Market cap *'], ['PE', 'Price / earnings *'], ['PS', 'Price / sales *'], ['PB', 'Price / book *'], ['FCFY', 'FCF yield % *']];
+  const SCR_PRESETS = [['Quality', 'ROE>20 NM>15 REVG>5 DE<1 REV>1B SORT ROE'], ['Growth', 'REVG>25 NM>0 REV>500M SORT REVG'], ['Value', 'PE<15 ROE>12 REV>1B SORT PE ASC'], ['Cash machines', 'FCFM>20 REV>1B SORT FCFM'], ['Largest', 'REV>100M']];
+  const mult = { K: 1e3, M: 1e6, B: 1e9, T: 1e12 };
+  const pctCell = v => el('td', null, v == null ? span('g', '--') : span(v < 0 ? 'down' : 'w', F.num(v, Math.abs(v) >= 1000 ? 0 : 1)));
+  const xCell = (v, dec = 1) => el('td', null, v == null ? span('g', '--') : F.num(v, dec));
+  function companyTable(p, rows, { mark, footer } = {}) {
+    const head = ['Rev', 'Rev gr%', 'Gross%', 'Oper%', 'Net%', 'ROE%', 'D/E', 'FCF%', 'Price', 'Mkt cap', 'P/E', 'P/S', 'P/B', 'FCF yld%'];
+    return el('table', { class: 'fa' }, el('tr', null, el('th', { class: 'l', text: 'Ticker' }), el('th', { class: 'l', text: 'Company' }), el('th', { text: 'FY end' }), head.map(h => el('th', { text: h }))),
+      rows.map(m => el('tr', { class: 'click' + (mark && m.symbol === mark ? ' sel' : ''), onclick: () => openSec(p, m.symbol) },
+        el('td', { class: 'l y', text: m.symbol }), el('td', { class: 'l', text: (m.name || '').slice(0, 30) }), el('td', { class: 'g', text: m.fy ? F.isoDate(m.fy) : '' }),
+        el('td', { text: F.big(m.REV, 1) }), pctCell(m.REVG), pctCell(m.GM), pctCell(m.OPM), pctCell(m.NM), pctCell(m.ROE), xCell(m.DE, 2), pctCell(m.FCFM),
+        el('td', { class: 'y', text: m.price == null ? '--' : F.num(m.price, 2) }), el('td', { text: F.big(m.MCAP, 1) }), xCell(m.PE), xCell(m.PS), xCell(m.PB), pctCell(m.FCFY))), footer || null);
+  }
+  register({
+    code: 'EQS', title: 'Equity Screening', group: 'Markets', alias: ['SCREEN', 'SCR'], example: 'EQS ROE>20 NM>15 REVG>10',
+    async run(p, ctx) {
+      const text = ctx.args.join(' ');
+      const filters = []; let m; const re = /([A-Z]+)\s*(>=|<=|>|<)\s*(-?[\d.]+)\s*([KMBT])?%?/g;
+      while ((m = re.exec(text))) { if (!SCR_FIELDS.some(f => f[0] === m[1])) throw new Error(`${m[1]} is not a screening field. Fields: ${SCR_FIELDS.map(f => f[0]).join(' ')}`); filters.push([m[1], m[2], +m[3] * (mult[m[4]] || 1)]); }
+      const sm = /\bSORT\s+([A-Z]+)(\s+ASC)?/.exec(text); const sic = (/\bSIC\s+(\d{3,4})/.exec(text) || [])[1];
+      if (!filters.some(f => f[0] === 'REV' || f[0] === 'MCAP') && !sic) filters.push(['REV', '>', 1e8]); // keeps shells and micro-caps out unless asked for
+      p.setOptions(SCR_PRESETS.map(([label, cmd]) => ({ label, run: () => p.exec('EQS ' + cmd) })));
+      p.loading('Loading figures for every SEC filer (a few seconds the first time each day)…');
+      const d = await T.call('screen', { filters, sort: sm && sm[1], asc: !!(sm && sm[2]), sic }); if (!ctx.ok()) return;
+      const crit = d.filters.map(f => `${f[0]} ${f[1]} ${Math.abs(f[2]) >= 1e6 ? F.big(f[2], 0) : f[2]}`).join('   ');
+      const legend = el('div', { class: 'note', text: 'Fields: ' + SCR_FIELDS.map(f => `${f[0]} ${f[1]}`).join(' · ') + '.  Add SORT <field> [ASC], SIC <code> for one industry. Example: EQS ROE>20 NM>15 REVG>10 SORT ROE.  * price fields are checked only on the ' + 200 + ' largest matches.' });
+      p.setBody([
+        el('div', { class: 'readout' }, el('span', null, 'Criteria ', el('b', { text: crit || 'none' })), d.sic ? el('span', null, 'Industry ', el('b', { text: 'SIC ' + d.sic })) : null, el('span', null, 'Matches ', el('b', { class: 'y', text: String(d.total) })), el('span', null, 'of ', el('b', { text: F.num(d.universe, 0) }), ' companies'),
+          el('span', { class: 'g', text: 'sorted by ' + (d.sort ? d.sort + (d.asc ? ' ascending' : ' descending') : 'size') })),
+        el('div', { style: 'flex:1;overflow:auto;min-height:0' }, d.rows.length ? companyTable(p, d.rows) : el('div', { class: 'note', text: 'No company passes every test. Loosen a criterion.' })), legend], true);
+      p.message(`Showing ${d.rows.length} of ${d.total}${d.checked ? ` · price tests ran on the ${d.checked} largest of ${d.fundMatches} fundamental matches` : ''} · latest fiscal year from SEC filings, delayed prices · click a row to open it`);
+    },
+  });
+  register({
+    code: 'RV', title: 'Relative Valuation (Peers)', group: 'Security', sec: true, alias: ['PEERS'], example: 'NVDA RV',
+    async run(p, ctx) {
+      if (ctx.sec.kind !== 'equity') throw new Error('RV compares companies that file with the SEC; ' + ctx.sec.display + ' is not one');
+      p.loading('Finding companies in the same industry…');
+      const d = await T.call('peers', ctx.sec.symbol); if (!ctx.ok()) return;
+      const md = d.median;
+      const medRow = el('tr', { class: 'sub' }, el('td', { class: 'l g', text: 'MEDIAN' }), el('td', { class: 'l g', text: 'of the companies shown' }), el('td'), el('td'), pctCell(md.REVG), pctCell(md.GM), pctCell(md.OPM), pctCell(md.NM), pctCell(md.ROE), xCell(md.DE, 2), el('td'), el('td'), el('td', { text: F.big(md.MCAP, 1) }), xCell(md.PE), xCell(md.PS), xCell(md.PB), pctCell(md.FCFY));
+      const me = d.rows.find(r => r.symbol === d.symbol);
+      const vs = (label, k, dec = 1, suffix = 'x') => { if (!me || me[k] == null || md[k] == null) return null; const diff = (me[k] / md[k] - 1) * 100; return el('span', null, label + ' ', el('b', { text: F.num(me[k], dec) + suffix }), ' vs ', F.num(md[k], dec) + suffix, ' ', span(F.cls(diff), '(' + F.pct(diff, 0) + ')')); };
+      p.setOptions([{ label: 'Screen this industry', run: () => p.exec(`EQS SIC ${d.sic}`) }, { label: 'COMP returns', run: () => p.exec('COMP ' + d.rows.filter(r => r.symbol !== d.symbol).slice(0, 5).map(r => r.symbol).join(' ') + ' 1Y') }]);
+      p.setBody([
+        el('div', { class: 'readout' }, el('span', null, 'Industry ', el('b', { text: `${d.industry} (SIC ${d.sic})` })), el('span', null, el('b', { text: String(d.inIndustry) }), ' filers with figures'), vs('P/E', 'PE'), vs('P/S', 'PS'), vs('Net margin', 'NM', 1, '%'), vs('ROE', 'ROE', 1, '%')),
+        el('div', { style: 'flex:1;overflow:auto;min-height:0' }, companyTable(p, d.rows, { mark: d.symbol, footer: medRow })),
+        d.covered ? null : el('div', { class: 'note', text: `${d.name} itself has no US-GAAP figures in the SEC screening data (foreign filers are not in it), so only its peers are shown.` })].filter(Boolean), true);
+      p.message('The 15 largest SEC filers with the same industry code · latest fiscal year, delayed prices · click a row to open it');
+    },
+  });
+
   // ================= search / settings / help =================
   register({
     code: 'SECF', title: 'Security Finder', group: 'System', alias: ['FIND', 'SEARCH'], example: 'SECF MICRO',
@@ -489,7 +543,7 @@
     async run(p) {
       const groups = ['Security', 'Markets', 'Macro', 'News', 'System'];
       const rows = groups.flatMap(g => [el('tr', { class: 'grp' }, el('td', { colspan: 3, text: g.toUpperCase() + (g === 'Security' ? '  —  load a security first, or type it in front: AAPL GP' : '') })),
-        ...window.M.ORDER.filter(f => f.group === g).map(f => el('tr', { class: 'click', onclick: () => { if (f.sec && !p.sec) { p.input.value = f.example; p.input.focus(); } else p.exec(['NI', 'ECST', 'SECF', 'COMP'].includes(f.code) ? f.example : f.code); } },
+        ...window.M.ORDER.filter(f => f.group === g).map(f => el('tr', { class: 'click', onclick: () => { if (f.sec && !p.sec) { p.input.value = f.example; p.input.focus(); } else p.exec(['NI', 'ECST', 'SECF', 'COMP', 'EQS'].includes(f.code) ? f.example : f.code); } },
           el('td', { class: 'k', text: f.code + (f.alias && f.alias.length ? '  (' + f.alias.join(', ') + ')' : '') }), el('td', { class: 'w', text: f.title }), el('td', { class: 'e', text: 'e.g. ' + f.example })))]);
       const ver = el('span', { text: '' });
       T.call('updateInfo').then(u => { if (u && u.current) ver.textContent = 'Version ' + u.current; }).catch(() => {});

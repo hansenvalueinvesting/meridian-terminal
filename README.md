@@ -51,10 +51,12 @@ Run these in the `meridian-terminal` folder.
 | `GIP`, `HP` | Intraday chart, historical price table |
 | `FA` | Financial statements and ratios: up to 20 years, a trailing-twelve-month column, quarterly view |
 | `DVD` | Dividend history: payments, yearly totals, growth, payout, splits |
+| `RV` | Peers: the largest companies in the same industry, side by side, with medians |
 | `CF`, `CN` | SEC filings, company news |
 | `WEI`, `FXC`, `GLCO` | World indices, currencies with cross rates, commodities |
 | `W`, `W + NVDA`, `W - NVDA` | Watchlist |
 | `COMP AAPL MSFT SPX 5Y` | Compare returns |
+| `EQS ROE>20 NM>15 REVG>10` | Screen about 5,000 US companies on size, growth, margins, returns, debt and price ratios (`SORT`, `SIC`) |
 | `GC`, `ECO`, `ECST UNRATE` | Treasury curve, US indicators, any FRED series |
 | `TOP`, `NI <words>` | Top news, news search |
 | `SECF <name>`, `SET`, `UPDATE`, `HELP` | Find a company, settings, update, function list |
@@ -73,6 +75,7 @@ Turn it off with `SET STATS OFF` inside the app, by starting with `npm start -- 
 
 - Prices: Yahoo Finance chart feed. Delayed and unofficial; it can change or stop without notice.
 - Fundamentals and filings: SEC EDGAR. Covers US GAAP filers and foreign filers that report under IFRS (shown in their own currency, per ordinary share, annual only). Per-share figures of US GAAP filers are adjusted for later stock splits; everything else is as reported.
+- Screening and peers: SEC EDGAR "frames" (one figure for every filer), latest fiscal year, US GAAP filers with a ticker. Price ratios use the delayed quote and are worked out only for the companies shown or, when you filter on them, the 200 largest matches.
 - Macro and rates: FRED.
 - News: Google News RSS.
 
