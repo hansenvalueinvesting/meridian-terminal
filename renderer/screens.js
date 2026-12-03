@@ -26,7 +26,7 @@
       if (!ctx.ok()) return;
       p.setOptions([
         { label: 'GP Chart', run: () => p.exec('GP') }, { label: 'GIP Intraday', run: () => p.exec('GIP') }, { label: 'HP Prices', run: () => p.exec('HP') },
-        ...(ctx.sec.kind === 'equity' ? [{ label: 'FA Financials', run: () => p.exec('FA') }, { label: 'DVD Dividends', run: () => p.exec('DVD') }, { label: 'RV Peers', run: () => p.exec('RV') }, { label: 'CF Filings', run: () => p.exec('CF') }] : []),
+        ...(ctx.sec.kind === 'equity' ? [{ label: 'FA Financials', run: () => p.exec('FA') }, { label: 'DVD Dividends', run: () => p.exec('DVD') }, { label: 'RV Peers', run: () => p.exec('RV') }, { label: 'DCF Value', run: () => p.exec('DCF') }, { label: 'CF Filings', run: () => p.exec('CF') }] : []),
         { label: 'CN News', run: () => p.exec('CN') },
       ]);
       const pos52 = q.high52 > q.low52 ? Math.max(0, Math.min(100, (q.price - q.low52) / (q.high52 - q.low52) * 100)) : 50;
@@ -234,6 +234,75 @@
       requestAnimationFrame(draw);
       const ro = new ResizeObserver(draw); ro.observe(canvas); p.onCleanup(() => ro.disconnect());
       p.message('Source: Yahoo Finance price feed. Amounts are adjusted for later splits; dates are ex-dividend dates.');
+    },
+  });
+
+  // ================= security: DCF =================
+  // Ten years of free cash flow: growth g for years 1-5, fading in a straight line to the terminal rate by year 10, then a perpetuity.
+  function dcfValue(fcf0, g, r, tg) {
+    let f = fcf0, pv = 0; const flows = [];
+    for (let t = 1; t <= 10; t++) { const gt = t <= 5 ? g : g + (tg - g) * (t - 5) / 5; f *= 1 + gt; const d = f / Math.pow(1 + r, t); pv += d; flows.push({ t, growth: gt, fcf: f, pv: d }); }
+    const tv = f * (1 + tg) / (r - tg), pvTv = tv / Math.pow(1 + r, 10);
+    return { flows, pv, tv, pvTv, ev: pv + pvTv };
+  }
+  register({
+    code: 'DCF', title: 'Discounted Cash Flow', group: 'Security', sec: true, example: 'AAPL DCF G 8 R 9 TG 2.5',
+    async run(p, ctx) {
+      if (ctx.sec.kind !== 'equity') throw new Error('DCF needs a company that files with the SEC; ' + ctx.sec.display + ' is not one');
+      const s = ctx.sec.symbol;
+      const [q, ks, fin] = await Promise.all([T.call('quote', s), T.call('keyStats', s), T.call('financials', s, 'A')]);
+      if (!ctx.ok()) return;
+      if (ks.basis === 'IFRS' || (q.currency && ks.currency !== q.currency)) throw new Error(`DCF is not available for ${fin.entity}: its statements are in ${ks.currency}${ks.basis === 'IFRS' ? ' per ordinary share' : ''} while this listing trades in ${q.currency}, so a value per share cannot be compared with the price.`);
+      const arg = (k, def) => { const i = ctx.args.indexOf(k); const v = i >= 0 ? parseFloat(ctx.args[i + 1]) : NaN; return Number.isFinite(v) ? v : def; };
+      const fcfRow = fin.CF.find(r => r.label === 'Free Cash Flow').values, revRow = fin.IS.find(r => r.label === 'Revenue').values;
+      const n = fin.periods.length - (fin.ttm ? 1 : 0); // full fiscal years
+      const yrs = fcfRow.slice(0, n).filter(v => v != null);
+      const avg3 = yrs.length >= 3 ? yrs.slice(-3).reduce((x, y) => x + y, 0) / 3 : null;
+      const useAvg = ctx.args.includes('AVG') && avg3 != null;
+      const fcf0 = useAvg ? avg3 : (ks.fcfTTM != null ? ks.fcfTTM : yrs[yrs.length - 1]);
+      const cagr = (row, k) => { const v = row.slice(0, n); const b = v[v.length - 1], a0 = v[v.length - 1 - k]; return a0 > 0 && b > 0 ? (Math.pow(b / a0, 1 / k) - 1) * 100 : null; };
+      const rev5 = cagr(revRow, 5), fcf5 = cagr(fcfRow, 5), rev10 = cagr(revRow, 10);
+      const gDef = Math.round(Math.max(2, Math.min(15, rev5 != null ? rev5 : 5)));
+      const G = arg('G', gDef), R = arg('R', 9), TG = arg('TG', 2.5);
+      if (!(fcf0 > 0)) throw new Error(`${fin.entity} has no positive free cash flow to project (${useAvg ? '3-year average' : 'trailing twelve months'}: ${F.big(fcf0)}). A cash-flow model does not fit it.`);
+      if (!(R > TG)) throw new Error('The discount rate must be higher than the terminal growth rate');
+      if (!(ks.shares > 0)) throw new Error('No share count found for ' + fin.entity);
+      const netCash = (ks.cash || 0) + (ks.stInv || 0) - (ks.debt || 0);
+      const perShare = (g, r, tg = TG) => (dcfValue(fcf0, g / 100, r / 100, tg / 100).ev + netCash) / ks.shares;
+      const m = dcfValue(fcf0, G / 100, R / 100, TG / 100); const equity = m.ev + netCash; const value = equity / ks.shares; const upside = (value / q.price - 1) * 100;
+      // reverse DCF: the growth that makes the model equal today's price
+      let lo = -50, hi = 100, implied = null;
+      if (perShare(lo, R) < q.price && perShare(hi, R) > q.price) { for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if (perShare(mid, R) < q.price) lo = mid; else hi = mid; } implied = (lo + hi) / 2; }
+      const again = (g, r, tg) => ctx.redo(`G ${+g.toFixed(2)} R ${+r.toFixed(2)} TG ${+tg.toFixed(2)}${useAvg ? ' AVG' : ''}`);
+      p.setOptions([{ label: 'Growth -1', run: () => again(G - 1, R, TG) }, { label: 'Growth +1', run: () => again(G + 1, R, TG) }, { label: 'Rate -0.5', run: () => again(G, R - 0.5, TG) }, { label: 'Rate +0.5', run: () => again(G, R + 0.5, TG) },
+        { label: useAvg ? 'Base: TTM' : 'Base: 3Y avg', on: useAvg, run: () => ctx.redo(`G ${G} R ${R} TG ${TG}${useAvg ? '' : ' AVG'}`) }]);
+      const pc = v => F.num(v, 1) + '%';
+      const result = box('Value per share', `${ks.currency} · your assumptions, not a forecast`, kv([
+        ['Value per share', span('y', F.num(value, 2))], ['Last price', F.num(q.price, 2)], ['Value vs price', chg(upside, F.pct(upside, 1))],
+        ['Growth the price implies', implied == null ? span('g', 'outside -50% to +100%') : el('span', null, span('y', pc(implied)), span('g', ` a year for 5 years at a ${pc(R)} discount rate`))],
+        ['Enterprise value', F.big(m.ev)], ['  from years 1-10', `${F.big(m.pv)} (${F.num(m.pv / m.ev * 100, 0)}%)`], ['  from terminal value', `${F.big(m.pvTv)} (${F.num(m.pvTv / m.ev * 100, 0)}%)`],
+        ['Cash less long-term debt', chg(netCash, F.big(netCash))], ['Equity value', F.big(equity)], ['Shares (diluted)', F.big(ks.shares)],
+      ]));
+      const assume = box('Assumptions', 'change with: DCF G 8 R 9 TG 2.5', kv([
+        ['Starting free cash flow', `${F.big(fcf0)} (${useAvg ? 'average of the last 3 fiscal years' : 'trailing twelve months'})`], ['Growth, years 1-5 (G)', span('y', pc(G))], ['Growth, years 6-10', `fades from ${pc(G)} to ${pc(TG)}`], ['Terminal growth (TG)', span('y', pc(TG))], ['Discount rate (R)', span('y', pc(R))],
+        ['Past revenue growth, 5Y / 10Y', `${rev5 == null ? '--' : pc(rev5)} / ${rev10 == null ? '--' : pc(rev10)}`], ['Past FCF growth, 5Y', fcf5 == null ? '--' : pc(fcf5)],
+      ]));
+      const flowTable = box('Projected free cash flow', ks.currency + ' millions', el('table', null,
+        el('tr', null, el('th', { class: 'l', text: 'Year' }), m.flows.map(f => el('th', { text: String(f.t) }))),
+        el('tr', null, el('td', { class: 'lab', text: 'Growth %' }), m.flows.map(f => el('td', { class: 'g', text: F.num(f.growth * 100, 1) }))),
+        el('tr', null, el('td', { class: 'lab', text: 'Free cash flow' }), m.flows.map(f => el('td', { text: F.num(f.fcf / 1e6, 0) }))),
+        el('tr', null, el('td', { class: 'lab', text: 'Present value' }), m.flows.map(f => el('td', { class: 'y', text: F.num(f.pv / 1e6, 0) })))));
+      const gs = [-4, -2, 0, 2, 4].map(d => G + d), rs = [-2, -1, 0, 1, 2].map(d => R + d);
+      const sens = box('Value per share by growth and discount rate', 'green = above the last price', el('table', { class: 'matrix' },
+        el('tr', null, el('th', { text: 'Growth \\ Rate' }), rs.map(r => el('th', { text: pc(r) }))),
+        gs.map(g => el('tr', null, el('td', { class: 'lab', text: pc(g) }), rs.map(r => { if (r <= TG) return el('td', { class: 'g', text: 'n/a' }); const v = perShare(g, r); return el('td', { class: g === G && r === R ? 'self' : '' }, span(v >= q.price ? 'up' : 'down', F.num(v, 2))); })))));
+      const hist = box('Free cash flow history', ks.currency + ' millions', el('table', null,
+        el('tr', null, el('th', { class: 'l', text: 'Fiscal year' }), fin.periods.slice(Math.max(0, n - 8), n).map(e => el('th', { text: e.slice(0, 4) }))),
+        el('tr', null, el('td', { class: 'lab', text: 'Free cash flow' }), fcfRow.slice(Math.max(0, n - 8), n).map(v => el('td', null, v == null ? span('g', '--') : span(v < 0 ? 'down' : 'w', F.num(v / 1e6, 0))))),
+        el('tr', null, el('td', { class: 'lab', text: 'Revenue' }), revRow.slice(Math.max(0, n - 8), n).map(v => el('td', { text: v == null ? '--' : F.num(v / 1e6, 0) })))));
+      p.setBody([el('div', { class: 'cols c2' }, el('div', { class: 'cols', style: 'align-content:start' }, result, sens), el('div', { class: 'cols', style: 'align-content:start' }, assume, hist)), el('div', { style: 'margin-top:14px' }, flowTable),
+        el('div', { class: 'note', text: 'How it works: free cash flow grows at G for five years, the growth then fades in a straight line to TG by year ten, and everything after is a perpetuity growing at TG. All of it is discounted at R, cash is added and long-term debt taken off, and the result is divided by diluted shares. Small changes in R and TG move the answer a lot. This is arithmetic on your inputs, not advice.' })]);
+      p.message(`${fin.entity} · figures from SEC filings, delayed price · DCF G <growth> R <discount rate> TG <terminal growth> [AVG]`);
     },
   });
 

@@ -51,6 +51,7 @@ Run these in the `meridian-terminal` folder.
 | `GIP`, `HP` | Intraday chart, historical price table |
 | `FA` | Financial statements and ratios: up to 20 years, a trailing-twelve-month column, quarterly view |
 | `DVD` | Dividend history: payments, yearly totals, growth, payout, splits |
+| `DCF`, `DCF G 8 R 9 TG 2.5` | Discounted cash flow: value per share from your growth and discount rates, the growth today's price implies, and a sensitivity table |
 | `RV` | Peers: the largest companies in the same industry, side by side, with medians |
 | `CF`, `CN` | SEC filings, company news |
 | `WEI`, `FXC`, `GLCO` | World indices, currencies with cross rates, commodities |
