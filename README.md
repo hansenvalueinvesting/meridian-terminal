@@ -6,7 +6,7 @@ A keyboard-driven market terminal for personal use: type a security and a functi
 
 **Website:** https://hansenvalueinvesting.github.io/meridian-terminal/
 
-It uses free public data only, so quotes are delayed. It is a personal project, not affiliated with or endorsed by Bloomberg or any data provider, and nothing in it is investment advice.
+It uses free public data only, so quotes are delayed unless you add your own free Finnhub key (crypto is real time without one). It is a personal project, not affiliated with or endorsed by Bloomberg or any data provider, and nothing in it is investment advice.
 
 ## Install
 
@@ -61,8 +61,11 @@ Run these in the `meridian-terminal` folder.
 | `COMP AAPL MSFT SPX 5Y` | Compare returns |
 | `EQS ROE>20 NM>15 REVG>10` | Screen about 5,000 US companies on size, growth, margins, returns, debt and price ratios (`SORT`, `SIC`) |
 | `GC`, `ECO`, `ECST UNRATE` | Treasury curve, US indicators, any FRED series |
+| `WECO`, `WECO DEU` | World economies: GDP, growth, inflation, unemployment, current account for 24 countries and regions, with 30 years of history each |
+| `ECAL` | Calendar of upcoming US economic releases (needs a free FRED key) |
 | `TOP`, `NI <words>` | Top news, news search |
 | `SECF <name>`, `SET`, `UPDATE`, `HELP` | Find a company, settings, update, function list |
+| `SET KEY FINNHUB <key>`, `SET KEY FRED <key>` | Optional free keys: real-time US stock quotes, release calendar |
 
 Securities: `AAPL US EQUITY`, `SPX INDEX`, `EURUSD CURNCY`, `CL1 COMDTY`, or a foreign listing with its exchange suffix (`VOD.L`).
 
@@ -79,7 +82,8 @@ Turn it off with `SET STATS OFF` inside the app, by starting with `npm start -- 
 - Prices: Yahoo Finance chart feed. Delayed and unofficial; it can change or stop without notice.
 - Fundamentals and filings: SEC EDGAR. Covers US GAAP filers and foreign filers that report under IFRS (shown in their own currency, per ordinary share, annual only). Per-share figures of US GAAP filers are adjusted for later stock splits; everything else is as reported.
 - Screening and peers: SEC EDGAR "frames" (one figure for every filer), latest fiscal year, US GAAP filers with a ticker. Price ratios use the delayed quote and are worked out only for the companies shown or, when you filter on them, the 200 largest matches.
-- Macro and rates: FRED.
+- Macro and rates: FRED. World figures: World Bank open data, yearly.
+- Optional, with your own free keys: Finnhub for real-time US stock quotes (60 requests a minute; beyond that prices fall back to delayed), the FRED API for the release calendar. Crypto prices come in real time from Coinbase's public feed, no key needed. Keys stay in your settings folder and go only to the service they belong to.
 - News: Google News RSS.
 
 Settings and cached filings are kept in `~/Library/Application Support/Meridian`.

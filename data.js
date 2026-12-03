@@ -20,11 +20,21 @@ function init(dir) {
 function saveSettings() {
   if (dataDir) fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify(settings, null, 2));
 }
-function getSettings() { return settings; }
+// API keys never leave this process: screens only learn which ones are set
+function getSettings() { const k = settings.keys || {}; return Object.assign({}, settings, { keys: { finnhub: !!k.finnhub, fred: !!k.fred } }); }
 function setSetting(key, value) {
-  if (!['watchlist', 'contactEmail', 'statsOff', 'keys'].includes(key)) throw new Error('Unknown setting ' + key);
-  settings[key] = value; saveSettings(); return settings;
+  if (!['watchlist', 'contactEmail', 'statsOff'].includes(key)) throw new Error('Unknown setting ' + key);
+  settings[key] = value; saveSettings(); return getSettings();
 }
+const KEY_NAMES = { FINNHUB: 'finnhub', FRED: 'fred' };
+function setKey(name, value) {
+  const k = KEY_NAMES[String(name || '').toUpperCase()]; if (!k) throw new Error('Unknown key name. Use FINNHUB or FRED.');
+  value = String(value || '').trim();
+  if (value && !/^[A-Za-z0-9_-]{8,80}$/.test(value)) throw new Error('That does not look like an API key');
+  settings.keys = Object.assign({}, settings.keys); if (value) settings.keys[k] = value; else delete settings.keys[k];
+  saveSettings(); return getSettings();
+}
+const keyOf = name => (settings.keys || {})[name] || '';
 
 // ---------- http + cache ----------
 const mem = new Map();
@@ -128,6 +138,17 @@ async function quote(symbol) {
     prev = lastBarDay === mktDay ? b[b.length - 2].c : b[b.length - 1].c;
   } else prev = m.chartPreviousClose;
   const chg = last != null && prev != null ? last - prev : null;
+  const live = await livePrice(m.symbol, m.instrumentType).catch(() => null);
+  if (live && live.price > 0) {
+    const p0 = live.prevClose || prev; const c = p0 != null ? live.price - p0 : null;
+    return {
+      symbol: m.symbol, name: m.longName || m.shortName || m.symbol, currency: m.currency, exchange: m.fullExchangeName || m.exchangeName,
+      type: m.instrumentType, price: live.price, prevClose: p0, change: c, changePct: c != null && p0 ? (c / p0) * 100 : null,
+      open: live.open ?? (b.length ? b[b.length - 1].o : null), high: Math.max(live.high ?? live.price, live.price), low: Math.min(live.low ?? live.price, live.price), volume: m.regularMarketVolume,
+      high52: Math.max(m.fiftyTwoWeekHigh ?? live.price, live.price), low52: Math.min(m.fiftyTwoWeekLow ?? live.price, live.price), time: live.time || Date.now(), tz: m.exchangeTimezoneName, gmtoffset: m.gmtoffset,
+      hint: m.priceHint, realtime: true, source: live.source,
+    };
+  }
   return {
     symbol: m.symbol, name: m.longName || m.shortName || m.symbol, currency: m.currency, exchange: m.fullExchangeName || m.exchangeName,
     type: m.instrumentType, price: last, prevClose: prev, change: chg, changePct: chg != null && prev ? (chg / prev) * 100 : null,
@@ -135,6 +156,34 @@ async function quote(symbol) {
     high52: m.fiftyTwoWeekHigh, low52: m.fiftyTwoWeekLow, time: m.regularMarketTime * 1000, tz: m.exchangeTimezoneName, gmtoffset: m.gmtoffset,
     hint: m.priceHint,
   };
+}
+
+// Real-time prices where a free source exists: crypto from Coinbase's public feed (no key), US stocks from Finnhub if the user has set a key.
+let finnPausedUntil = 0; const finnLimit = limiter(3);
+async function livePrice(symbol, type) {
+  if (type === 'CRYPTOCURRENCY' && /^[A-Z0-9]+-USD$/.test(symbol)) {
+    return cached('cb:' + symbol, 5000, async () => {
+      const j = await http(`https://api.exchange.coinbase.com/products/${symbol}/ticker`, { type: 'json', timeout: 6000 });
+      const price = +j.price; return price > 0 ? { price, time: Date.parse(j.time) || Date.now(), source: 'Coinbase' } : null;
+    });
+  }
+  const key = keyOf('finnhub');
+  if (key && type === 'EQUITY' && /^[A-Z]{1,5}(-[A-Z])?$/.test(symbol) && Date.now() > finnPausedUntil) {
+    return cached('fh:' + symbol, 10000, () => finnLimit(async () => {
+      try {
+        const j = await http(`https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(symbol.replace('-', '.'))}&token=${encodeURIComponent(key)}`, { type: 'json', timeout: 6000 });
+        return j && j.c > 0 ? { price: j.c, prevClose: j.pc || null, open: j.o || null, high: j.h || null, low: j.l || null, time: j.t ? j.t * 1000 : Date.now(), source: 'Finnhub' } : null;
+      } catch (e) { if (e.status === 429 || e.status === 401 || e.status === 403) finnPausedUntil = Date.now() + (e.status === 429 ? 60000 : 600000); return null; } // over the free limit or a bad key: use delayed prices for a while
+    }));
+  }
+  return null;
+}
+// what the optional sources are doing, for the settings screen
+async function keysInfo() {
+  const out = { finnhub: { set: !!keyOf('finnhub') }, fred: { set: !!keyOf('fred') } };
+  if (out.finnhub.set) { try { const j = await http(`https://finnhub.io/api/v1/quote?symbol=AAPL&token=${encodeURIComponent(keyOf('finnhub'))}`, { type: 'json', timeout: 8000 }); out.finnhub.ok = j && j.c > 0; if (out.finnhub.ok) finnPausedUntil = 0; } catch (e) { out.finnhub.ok = false; out.finnhub.error = e.status === 401 ? 'Finnhub does not accept this key' : e.message; } }
+  if (out.fred.set) { try { await econCalendar(1); out.fred.ok = true; } catch (e) { out.fred.ok = false; out.fred.error = e.message; } }
+  return out;
 }
 
 async function quotes(symbols) {
@@ -711,6 +760,57 @@ async function keyStats(symbol) {
   };
 }
 
+// ---------- release calendar (FRED API, needs the user's free key) ----------
+const MAJOR = [[/employment situation/i, 'Jobs report (payrolls, unemployment)'], [/consumer price index/i, 'CPI inflation'], [/producer price index/i, 'PPI inflation'], [/gross domestic product/i, 'GDP'], [/personal income and outlays/i, 'PCE inflation, income, spending'],
+  [/advance monthly sales for retail/i, 'Retail sales'], [/job openings and labor turnover/i, 'JOLTS job openings'], [/g\.17|industrial production and capacity/i, 'Industrial production'], [/new residential construction/i, 'Housing starts'], [/new residential sales/i, 'New home sales'],
+  [/surveys of consumers/i, 'Consumer sentiment'], [/unemployment insurance weekly claims/i, 'Jobless claims'], [/employment cost index/i, 'Employment cost index'], [/international trade in goods and services/i, 'Trade balance'], [/durable goods|manufacturers.{0,3} shipments, inventories/i, 'Durable goods / factory orders'],
+  [/h\.15|selected interest rates/i, 'Interest rates (H.15)'], [/existing home sales/i, 'Existing home sales'], [/construction spending/i, 'Construction spending'], [/productivity and costs/i, 'Productivity'], [/summary of economic projections/i, 'Fed projections']];
+async function econCalendar(days = 14) {
+  const key = keyOf('fred');
+  if (!key) { const e = new Error('The release calendar needs a free FRED API key. Get one at fred.stlouisfed.org (My Account, API Keys), then run SET KEY FRED <key>.'); e.code = 'NOKEY'; throw e; }
+  const iso = t => new Date(t).toISOString().slice(0, 10); const from = iso(Date.now()), to = iso(Date.now() + Math.max(1, Math.min(60, days)) * DAY);
+  const j = await cached(`fredcal:${from}:${to}`, 30 * 60000, () => fredLimit(async () => {
+    try { return await http(`https://api.stlouisfed.org/fred/releases/dates?api_key=${encodeURIComponent(key)}&file_type=json&realtime_start=${from}&realtime_end=${to}&include_release_dates_with_no_data=true&sort_order=asc&limit=1000`, { type: 'json' }); }
+    catch (e) { if (e.status === 400 || e.status === 403) throw new Error('FRED does not accept this API key. Check it and run SET KEY FRED <key> again.'); throw e; }
+  }));
+  const seen = new Set(); const items = [];
+  for (const r of j.release_dates || []) {
+    if (r.date < from || r.date > to) continue; const k = r.release_id + '|' + r.date; if (seen.has(k)) continue; seen.add(k);
+    const m = MAJOR.find(x => x[0].test(r.release_name));
+    items.push({ date: r.date, id: r.release_id, name: r.release_name, major: !!m, what: m ? m[1] : '' });
+  }
+  return { from, to, items };
+}
+
+// ---------- world economies (World Bank open data, no key; yearly figures) ----------
+const WB_COUNTRIES = ['USA', 'CHN', 'JPN', 'DEU', 'IND', 'GBR', 'FRA', 'ITA', 'BRA', 'CAN', 'KOR', 'AUS', 'MEX', 'ESP', 'IDN', 'NLD', 'SAU', 'TUR', 'CHE', 'POL', 'ARG', 'ZAF', 'EMU', 'WLD'];
+const WB_IND = [['gdp', 'NY.GDP.MKTP.CD', 'GDP, USD'], ['growth', 'NY.GDP.MKTP.KD.ZG', 'Real GDP growth %'], ['cpi', 'FP.CPI.TOTL.ZG', 'Inflation %'], ['unemp', 'SL.UEM.TOTL.ZS', 'Unemployment %'], ['ca', 'BN.CAB.XOKA.GD.ZS', 'Current account % GDP'], ['pop', 'SP.POP.TOTL', 'Population']];
+const wbLimit = limiter(1);
+async function wb(countries, ind, extra) {
+  // the World Bank stalls when asked several things at once, so one request at a time, and one more try if it hangs
+  const url = `https://api.worldbank.org/v2/country/${countries}/indicator/${ind}?format=json&per_page=2000&${extra}`;
+  const j = await wbLimit(() => http(url, { type: 'json', timeout: 15000 }).catch(() => http(url, { type: 'json', timeout: 30000 })));
+  if (!Array.isArray(j) || !Array.isArray(j[1])) throw new Error('The World Bank returned no data for ' + ind);
+  return j[1].filter(x => x.value != null).map(x => ({ iso: x.countryiso3code, country: x.country.value, year: +x.date, value: x.value }));
+}
+async function worldEco(iso) {
+  if (iso) {
+    iso = String(iso).toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3);
+    return diskCached(`wb-${iso}.json`, 12 * 3600000, async () => {
+      const yr = new Date().getUTCFullYear();
+      const series = await Promise.all(WB_IND.map(async ([k, id, label]) => ({ key: k, label, points: (await wb(iso, id, `date=${yr - 30}:${yr}`).catch(() => [])).sort((a, b) => a.year - b.year) })));
+      const name = (series.find(x => x.points.length) || { points: [{}] }).points[0].country;
+      if (!name) throw new Error(`The World Bank has no country or region with the code ${iso}. Use three-letter codes such as USA, DEU, JPN, CHN.`);
+      return { iso, name, series: series.map(x => ({ key: x.key, label: x.label, points: x.points.map(p => [p.year, p.value]) })) };
+    });
+  }
+  return diskCached('wb-board.json', 12 * 3600000, async () => {
+    const by = {};
+    await Promise.all(WB_IND.map(async ([k, id]) => { for (const x of await wb(WB_COUNTRIES.join(';'), id, 'mrnev=2')) { const c = (by[x.iso] = by[x.iso] || { iso: x.iso, name: x.country }); if (!c[k] || x.year > c[k].year) { if (c[k]) c[k + 'Prev'] = c[k].value; c[k] = { year: x.year, value: x.value }; } else if (c[k + 'Prev'] == null) c[k + 'Prev'] = x.value; } }));
+    return { rows: WB_COUNTRIES.map(i => by[i]).filter(Boolean), indicators: WB_IND.map(([k, , label]) => [k, label]) };
+  });
+}
+
 // ---------- portfolio ----------
 // settings.portfolio = [{ symbol, qty, cost }]  (cost = average price paid per share, in the security's currency)
 async function fxToUsd(currencies) {
@@ -948,6 +1048,6 @@ async function search(text) {
 
 module.exports = {
   init, getSettings, setSetting, RANGES: Object.keys(RANGES),
-  chart, quote, quotes, spark, performance, dividends, fred, yieldCurve, eco, news, profile, filings, financials, keyStats, search, screen, peers, portfolio, portfolioEdit, alertAdd, alertRemove, alertsCheck,
+  chart, quote, quotes, spark, performance, dividends, fred, yieldCurve, eco, news, profile, filings, financials, keyStats, search, screen, peers, portfolio, portfolioEdit, alertAdd, alertRemove, alertsCheck, setKey, keysInfo, econCalendar, worldEco,
   _internal: { buildStatements, parseRss, transform, cikMap, splitFactor, ttmOf },
 };

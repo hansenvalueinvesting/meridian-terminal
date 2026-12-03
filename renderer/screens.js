@@ -33,7 +33,7 @@
       const head = el('div', { style: 'display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:8px;gap:20px' },
         el('div', null, el('div', { class: 'name', text: (prof && prof.name) || q.name }), el('div', { class: 'g', text: [q.exchange, q.currency, q.type, prof && prof.industry].filter(Boolean).join(' · ') })),
         el('div', { style: 'text-align:right' }, el('span', { class: 'big', text: F.price(q.price, q) }), ' ', el('span', { class: F.cls(q.change), style: 'font-size:15px', text: `${F.signed(q.change, q.type === 'CURRENCY' ? 4 : 2)}  ${F.pct(q.changePct)}` }),
-          el('div', { class: 'g', text: `As of ${F.local(q.time)} local · delayed` })));
+          el('div', { class: 'g', text: `As of ${F.local(q.time)} local · ${q.realtime ? 'real time · ' + q.source : 'delayed'}` })));
 
       const trading = kv([
         ['Previous Close', F.price(q.prevClose, q)], ['Open', F.price(q.open, q)], ['Day Range', `${F.price(q.low, q)} - ${F.price(q.high, q)}`],
@@ -558,6 +558,49 @@
     },
   });
 
+  register({
+    code: 'ECAL', title: 'Economic Release Calendar', group: 'Macro', alias: ['CAL'], example: 'ECAL',
+    async run(p, ctx) {
+      const all = ctx.args.includes('ALL'); const days = +(ctx.args.find(a => /^\d+$/.test(a)) || 14);
+      const d = await T.call('econCalendar', days); if (!ctx.ok()) return;
+      p.setOptions([{ label: 'Major', on: !all, run: () => ctx.redo(String(days)) }, { label: 'All releases', on: all, run: () => ctx.redo(days + ' ALL') }, { label: '7 days', on: days === 7, run: () => ctx.redo('7' + (all ? ' ALL' : '')) }, { label: '14 days', on: days === 14, run: () => ctx.redo('14' + (all ? ' ALL' : '')) }, { label: '30 days', on: days === 30, run: () => ctx.redo('30' + (all ? ' ALL' : '')) }]);
+      const items = d.items.filter(x => all || x.major); const today = new Date().toISOString().slice(0, 10);
+      const dow = s => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(s + 'T12:00:00Z').getUTCDay()];
+      const rows = []; let last = '';
+      for (const x of items) { if (x.date !== last) { rows.push(el('tr', { class: 'grp' }, el('td', { colspan: 3, text: `${dow(x.date).toUpperCase()} ${F.isoDate(x.date)}${x.date === today ? '  —  TODAY' : ''}` }))); last = x.date; }
+        rows.push(el('tr', null, el('td', { class: 'lab', text: x.what || '' }), el('td', { class: 'l ' + (x.major ? 'w' : 'g'), text: x.name }), el('td', { class: 'g', text: 'release ' + x.id }))); }
+      p.setBody(items.length ? el('table', null, el('tr', null, el('th', { class: 'l', text: 'What' }), el('th', { class: 'l', text: 'Release' }), el('th', { text: 'FRED id' })), rows) : el('div', { class: 'note', text: 'No ' + (all ? '' : 'major ') + 'releases are scheduled in this period.' }));
+      p.message(`${items.length} of ${d.items.length} scheduled releases, ${F.isoDate(d.from)} to ${F.isoDate(d.to)} · source: FRED release calendar (dates only; times and forecasts are not in it)`);
+    },
+  });
+  const wbFmt = (k, v) => (v == null ? '--' : k === 'gdp' ? F.big(v, 2) : k === 'pop' ? F.big(v, 1) : F.num(v, 1));
+  register({
+    code: 'WECO', title: 'World Economies', group: 'Macro', alias: ['WORLD'], example: 'WECO DEU',
+    async run(p, ctx) {
+      const iso = ctx.args.find(a => /^[A-Z]{3}$/.test(a));
+      p.loading('Loading World Bank figures (can take half a minute the first time each day)…');
+      if (!iso) {
+        const d = await T.call('worldEco'); if (!ctx.ok()) return;
+        const cell = (c, k, color) => { const x = c[k]; if (!x) return el('td', null, span('g', '--')); const prev = c[k + 'Prev']; return el('td', { title: 'year ' + x.year }, color ? span(x.value < 0 ? 'down' : 'w', wbFmt(k, x.value)) : wbFmt(k, x.value), ' ', k === 'gdp' || k === 'pop' || prev == null ? '' : span('g', x.value > prev ? '▲' : x.value < prev ? '▼' : '')); };
+        p.setBody(el('table', { class: 'board' }, el('thead', null, el('tr', null, el('th', { class: 'l', text: 'Country' }), d.indicators.map(i => el('th', { text: i[1] })), el('th', { text: 'Year' }))),
+          el('tbody', null, d.rows.map(c => el('tr', { class: 'click', onclick: () => p.exec('WECO ' + c.iso) }, el('td', { class: 'lab', text: `${c.iso}  ${c.name}` }), cell(c, 'gdp'), cell(c, 'growth', true), cell(c, 'cpi', true), cell(c, 'unemp'), cell(c, 'ca', true), cell(c, 'pop'), el('td', { class: 'g', text: c.growth ? c.growth.year : '' }))))));
+        p.message('Source: World Bank open data · yearly figures, latest available year (arrows compare with the year before) · click a country, or WECO <three-letter code>');
+        return;
+      }
+      const d = await T.call('worldEco', iso); if (!ctx.ok()) return;
+      const pick = ctx.args.find(a => d.series.some(s => s.key.toUpperCase() === a)) || 'GROWTH';
+      const sr = d.series.find(s => s.key.toUpperCase() === pick);
+      p.setOptions([...d.series.map(s => ({ label: s.label, on: s === sr, run: () => ctx.redo(`${iso} ${s.key.toUpperCase()}`) })), { label: 'All countries', run: () => p.exec('WECO') }]);
+      const years = [...new Set(d.series.flatMap(s => s.points.map(x => x[0])))].sort().slice(-20);
+      const host = el('div', { class: 'chart-host' });
+      p.setBody([el('div', { class: 'readout' }, el('span', null, el('b', { text: d.name })), el('span', null, sr.label + ' ', el('b', { class: 'y', text: sr.points.length ? wbFmt(sr.key, sr.points[sr.points.length - 1][1]) : '--' })), span('g', sr.points.length ? 'year ' + sr.points[sr.points.length - 1][0] : '')), host,
+        el('div', { style: 'flex:none;margin-top:6px;overflow:auto' }, el('table', null, el('tr', null, el('th', { class: 'l', text: d.name }), years.map(y => el('th', { text: String(y) }))),
+          d.series.map(s => { const m = new Map(s.points); return el('tr', { class: 'click' + (s === sr ? ' sel' : ''), onclick: () => ctx.redo(`${iso} ${s.key.toUpperCase()}`) }, el('td', { class: 'lab', text: s.label }), years.map(y => el('td', null, m.get(y) == null ? span('g', '--') : span(m.get(y) < 0 ? 'down' : 'w', wbFmt(s.key, m.get(y)))))); })))], true);
+      if (sr.points.length > 1) p.chart(host, { times: sr.points.map(x => Date.UTC(x[0], 6, 1)), series: [{ name: sr.label, color: C.amber, values: sr.points.map(x => x[1]), fill: 'rgba(255,160,40,0.18)' }], zeroLine: sr.points.some(x => x[1] < 0) });
+      p.message('Source: World Bank open data · yearly figures');
+    },
+  });
+
   // ================= compare =================
   register({
     code: 'COMP', title: 'Comparative Returns', group: 'Markets', example: 'COMP AAPL MSFT SPX 5Y',
@@ -655,9 +698,18 @@
     async run(p, ctx) {
       if (ctx.args[0] === 'EMAIL') { const v = (ctx.args[1] || '').toLowerCase(); if (v && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) throw new Error('That does not look like an email address'); await T.call('setSetting', 'contactEmail', v === 'none' ? '' : v); }
       if (ctx.args[0] === 'STATS' && ['ON', 'OFF'].includes(ctx.args[1])) await T.call('setSetting', 'statsOff', ctx.args[1] === 'OFF');
-      const s = await T.call('getSettings'); const st = await T.call('statsInfo').catch(() => null); if (!ctx.ok()) return;
+      if (ctx.args[0] === 'KEY') {
+        // keys are case-sensitive, so read the key from the text as typed; then drop it from the screen's history
+        const m = /^\s*SET\s+KEY\s+(\S+)(?:\s+(\S+))?\s*$/i.exec(ctx.raw || ''); if (!m) throw new Error('Use: SET KEY FINNHUB <key> or SET KEY FRED <key>. SET KEY FINNHUB NONE removes one.');
+        await T.call('setKey', m[1], !m[2] || /^none$/i.test(m[2]) ? '' : m[2]);
+        p.history[p.history.length - 1] = 'SET'; p.current = 'SET'; p.setTitle('SET', 'Settings');
+      }
+      const s = await T.call('getSettings'); const st = await T.call('statsInfo').catch(() => null); const ki = await T.call('keysInfo').catch(() => null); if (!ctx.ok()) return;
+      const keyText = k => (!ki || !ki[k].set ? span('g', 'not set') : ki[k].ok ? span('up', 'set and working') : span('down', 'set, but ' + (ki[k].error || 'not working')));
       const statsText = !st ? 'unknown' : st.byFlag ? 'off (started with --no-stats)' : st.enabled ? 'on' : 'off';
-      p.setBody([box('Settings', null, kv([['SEC contact address', s.contactEmail || span('g', 'not set')], ['Watchlist', s.watchlist.join(' ')], ['Usage count', span(st && st.enabled ? 'up' : 'g', statsText)], st && st.total ? ['Commands run, everyone', F.num(st.total.commands, 0)] : null])),
+      p.setBody([box('Settings', null, kv([['SEC contact address', s.contactEmail || span('g', 'not set')], ['Watchlist', s.watchlist.join(' ')], ['Usage count', span(st && st.enabled ? 'up' : 'g', statsText)], st && st.total ? ['Commands run, everyone', F.num(st.total.commands, 0)] : null,
+        ['Finnhub key (real-time US quotes)', keyText('finnhub')], ['FRED key (release calendar, ECAL)', keyText('fred')]])),
+        el('div', { class: 'note', text: 'Optional free keys — SET KEY FINNHUB <key>: real-time US stock quotes from finnhub.io (free account, 60 requests a minute; beyond that Meridian Terminal falls back to delayed prices). SET KEY FRED <key>: the economic release calendar (ECAL), from fred.stlouisfed.org. Keys are stored only on this computer, sent only to the service they belong to, and never shown again. SET KEY <name> NONE removes one. Crypto prices are real time from Coinbase without any key.' }),
         el('div', { class: 'note', text: 'Usage count — the one thing Meridian Terminal sends out: how many commands were run, as a number added to a shared total, plus a single count the first time it starts on a computer. No tickers, watchlist, names or anything identifying. SET STATS OFF turns it off; SET STATS ON turns it back on.' }),
         el('div', { class: 'note', text: 'SET EMAIL <address> — the SEC asks automated clients to name a contact in their requests. If company lookups say a filer number is unknown, set this once. It is stored only on this Mac and sent only to sec.gov. SET EMAIL NONE clears it.' }),
         el('div', { class: 'note', text: 'Watchlist: W + TICKER adds, W - TICKER removes.' })]);

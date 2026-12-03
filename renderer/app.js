@@ -127,7 +127,7 @@
     cleanup() { for (const f of this.cleanups.splice(0)) { try { f(); } catch (e) { /* ignore */ } } }
     setSec(sec) { this.sec = sec; this.secEl.textContent = sec ? sec.display : ''; }
     // --- commands ---
-    go() { const v = this.input.value; this.input.value = ''; this.hideAuto(); if (v.trim()) { this.typed.push(v.trim()); this.typedAt = -1; this.exec(v); } }
+    go() { const v = this.input.value; this.input.value = ''; this.hideAuto(); if (v.trim()) { if (!/^\s*SET\s+KEY\s/i.test(v)) this.typed.push(v.trim()); this.typedAt = -1; this.exec(v); } }
     // auto: true for screens the app loads by itself (start-up, refresh timers, BACK); those are not counted as commands
     async exec(text, { push = true, auto = false } = {}) {
       const p = parse(text);
@@ -146,7 +146,7 @@
       this.cleanup(); const token = ++this.token; this.message(''); this.setOptions([]);
       this.current = canonical;
       this.setTitle(p.func.code, p.func.title);
-      const ctx = { sec: p.func.sec ? sec : null, args: p.args, ok: () => token === this.token, redo: argStr => this.exec(p.func.code + (argStr ? ' ' + argStr : ''), { push: false }) };
+      const ctx = { sec: p.func.sec ? sec : null, args: p.args, raw: text, ok: () => token === this.token, redo: argStr => this.exec(p.func.code + (argStr ? ' ' + argStr : ''), { push: false }) };
       this.loading();
       try { await p.func.run(this, ctx); }
       catch (e) { if (ctx.ok()) { if (/^Unknown security/.test(e.message || '') && p.sec) { this.setSec(prevSec); this.history.pop(); this.current = this.history[this.history.length - 1] || null; updateTabs(); } this.setBody(el('div', { class: 'note', text: e.message || String(e) })); this.message(e.message || String(e), true); } }
