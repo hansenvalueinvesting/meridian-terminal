@@ -22,7 +22,7 @@ function saveSettings() {
 }
 function getSettings() { return settings; }
 function setSetting(key, value) {
-  if (!['watchlist', 'contactEmail', 'statsOff'].includes(key)) throw new Error('Unknown setting ' + key);
+  if (!['watchlist', 'contactEmail', 'statsOff', 'keys'].includes(key)) throw new Error('Unknown setting ' + key);
   settings[key] = value; saveSettings(); return settings;
 }
 
@@ -44,7 +44,11 @@ async function http(url, { ua = APP_UA, timeout = 20000, type = 'text' } = {}) {
   const timer = setTimeout(() => ctl.abort(), timeout);
   try {
     const r = await fetch(url, { headers: { 'User-Agent': ua, 'Accept-Encoding': 'gzip, deflate' }, signal: ctl.signal });
-    if (!r.ok) { const e = new Error(`HTTP ${r.status} from ${new URL(url).hostname}`); e.status = r.status; throw e; }
+    if (!r.ok) {
+      const host = new URL(url).hostname;
+      const e = new Error(r.status === 403 && /(^|\.)sec\.gov$/.test(host) ? 'The SEC is refusing requests from this app at the moment. It does that to automated tools that do not name a contact: run SET EMAIL <address> once, or try again in ten minutes.' : `HTTP ${r.status} from ${host}`);
+      e.status = r.status; throw e;
+    }
     return type === 'json' ? await r.json() : await r.text();
   } catch (e) {
     if (e.name === 'AbortError') throw new Error(`Timed out reading ${new URL(url).hostname}`);
@@ -58,7 +62,14 @@ function limiter(n) {
   const next = () => { if (active >= n || !q.length) return; active++; const { fn, res, rej } = q.shift(); fn().then(res, rej).finally(() => { active--; next(); }); };
   return fn => new Promise((res, rej) => { q.push({ fn, res, rej }); next(); });
 }
-const yLimit = limiter(6), fredLimit = limiter(4), secLimit = limiter(4);
+const yLimit = limiter(6), fredLimit = limiter(4);
+// The SEC allows ten requests a second and blocks clients that go over, so its requests are also spaced out in time.
+const secSlots = limiter(4); let secNext = 0;
+const secLimit = fn => secSlots(async () => {
+  const now = Date.now(); const at = Math.max(now, secNext); secNext = at + 140;
+  if (at > now) await new Promise(r => setTimeout(r, at - now));
+  return fn();
+});
 
 // ---------- prices (Yahoo chart feed) ----------
 const RANGES = {
@@ -700,6 +711,104 @@ async function keyStats(symbol) {
   };
 }
 
+// ---------- portfolio ----------
+// settings.portfolio = [{ symbol, qty, cost }]  (cost = average price paid per share, in the security's currency)
+async function fxToUsd(currencies) {
+  const need = [...new Set(currencies.filter(c => c && c !== 'USD'))]; const out = { USD: 1 };
+  const qs = await quotes(need.map(c => (c === 'GBp' ? 'GBPUSD=X' : c + 'USD=X')));
+  need.forEach((c, i) => { const q = qs[i]; out[c] = q && !q.error && q.price ? (c === 'GBp' ? q.price / 100 : q.price) : null; });
+  return out;
+}
+function portfolioEdit(action, symbol, qty, cost) {
+  const list = (settings.portfolio || []).map(p => Object.assign({}, p));
+  symbol = String(symbol || '').toUpperCase(); if (!symbol) throw new Error('Name a security. Example: PORT + AAPL 100 185.50');
+  const i = list.findIndex(p => p.symbol === symbol);
+  if (action === 'remove') { if (i < 0) throw new Error(symbol + ' is not in the portfolio'); list.splice(i, 1); }
+  else {
+    if (!Number.isFinite(qty) || qty === 0) throw new Error('Give a number of shares. Example: PORT + AAPL 100 185.50');
+    if (qty > 0 && !(cost > 0)) throw new Error('Give the price paid per share. Example: PORT + AAPL 100 185.50');
+    if (i < 0) { if (qty < 0) throw new Error(symbol + ' is not in the portfolio, so there is nothing to sell'); list.push({ symbol, qty, cost }); }
+    else {
+      const p = list[i]; const total = p.qty + qty;
+      if (total < -1e-9) throw new Error(`The portfolio holds only ${p.qty} ${symbol}`);
+      if (Math.abs(total) < 1e-9) list.splice(i, 1);
+      else { if (qty > 0) p.cost = (p.qty * p.cost + qty * cost) / total; p.qty = total; } // a sale leaves the average cost as it was
+    }
+  }
+  settings.portfolio = list; saveSettings(); return list;
+}
+async function portfolio() {
+  const list = settings.portfolio || [];
+  const qs = await quotes(list.map(p => p.symbol));
+  const fx = await fxToUsd(qs.map(q => q && q.currency));
+  const rows = list.map((p, i) => {
+    const q = qs[i] || {}; const rate = q.currency ? fx[q.currency] : null; const ok = !q.error && q.price != null;
+    const value = ok ? p.qty * q.price : null, basis = p.qty * p.cost;
+    return { symbol: p.symbol, name: q.name || '', currency: q.currency || '', qty: p.qty, cost: p.cost, price: ok ? q.price : null, changePct: ok ? q.changePct : null, error: q.error || null,
+      value, basis, dayPnl: ok && q.change != null ? p.qty * q.change : null, pnl: ok ? value - basis : null, pnlPct: ok && basis ? (value / basis - 1) * 100 : null,
+      valueUsd: ok && rate ? value * rate : null, basisUsd: rate ? basis * rate : null, dayPnlUsd: ok && rate && q.change != null ? p.qty * q.change * rate : null };
+  });
+  const sum = k => rows.reduce((a, r) => a + (r[k] || 0), 0);
+  const value = sum('valueUsd'), basis = rows.filter(r => r.valueUsd != null).reduce((a, r) => a + (r.basisUsd || 0), 0), day = sum('dayPnlUsd');
+  rows.forEach(r => { r.weight = r.valueUsd != null && value ? (r.valueUsd / value) * 100 : null; });
+  return { rows, total: { value, basis, pnl: value - basis, pnlPct: basis ? (value / basis - 1) * 100 : null, dayPnl: day, dayPct: value - day ? (day / (value - day)) * 100 : null }, mixed: rows.some(r => r.currency && r.currency !== 'USD') };
+}
+
+// ---------- alerts ----------
+// settings.alerts = [{ id, symbol, kind: 'above'|'below'|'move'|'filing', level, created, hit: {t, price, text} | null, seen }]
+function alertAdd(symbol, kind, level) {
+  symbol = String(symbol || '').toUpperCase();
+  if (!symbol || !['above', 'below', 'move', 'filing'].includes(kind)) throw new Error('Examples: ALRT AAPL > 400 · ALRT AAPL < 300 · ALRT AAPL MOVE 5 · ALRT AAPL FILING');
+  if (kind !== 'filing' && !(level > 0)) throw new Error('Give a positive number. Example: ALRT AAPL > 400');
+  const list = settings.alerts || []; const id = list.reduce((m, a) => Math.max(m, a.id), 0) + 1;
+  list.push({ id, symbol, kind, level: kind === 'filing' ? null : level, created: Date.now(), hit: null, seen: null });
+  settings.alerts = list; saveSettings(); return list;
+}
+function alertRemove(id) {
+  const list = settings.alerts || [];
+  settings.alerts = id === 'ALL' ? [] : id === 'HIT' ? list.filter(a => !a.hit || a.kind === 'filing') : list.filter(a => a.id !== +id);
+  if (settings.alerts.length === list.length && id !== 'ALL' && id !== 'HIT') throw new Error('No alert number ' + id);
+  saveSettings(); return settings.alerts;
+}
+// Looks at every live alert once. Returns the list with current prices, plus the alerts that fired on this pass.
+async function alertsCheck() {
+  const list = settings.alerts || []; const fired = []; let dirty = false;
+  const priceSyms = [...new Set(list.filter(a => a.kind !== 'filing').map(a => a.symbol))];
+  const qs = await quotes(priceSyms); const by = Object.fromEntries(priceSyms.map((s, i) => [s, qs[i]]));
+  const view = [];
+  for (const a of list) {
+    const row = Object.assign({}, a);
+    if (a.kind === 'filing') {
+      try {
+        const f = (await filings(a.symbol)).filings[0];
+        if (f) {
+          row.latest = `${f.form} filed ${f.date}`;
+          const key = f.url;
+          if (a.seen == null) { a.seen = key; dirty = true; }
+          else if (a.seen !== key) { a.seen = key; a.hit = { t: Date.now(), text: `${a.symbol} filed a ${f.form} on ${f.date}`, url: f.url }; dirty = true; fired.push(Object.assign({}, a)); row.hit = a.hit; }
+        }
+      } catch (e) { row.error = e.message; }
+    } else {
+      const q = by[a.symbol];
+      if (!q || q.error || q.price == null) row.error = (q && q.error) || 'no price';
+      else {
+        row.price = q.price; row.changePct = q.changePct;
+        row.gapPct = a.kind === 'move' ? null : (a.level / q.price - 1) * 100;
+        const on = a.kind === 'above' ? q.price >= a.level : a.kind === 'below' ? q.price <= a.level : Math.abs(q.changePct || 0) >= a.level;
+        // a move alert fires once per trading day; price levels fire once and then wait to be cleared
+        const day = new Date(q.time || Date.now()).toISOString().slice(0, 10);
+        if (on && (!a.hit || (a.kind === 'move' && a.hit.day !== day))) {
+          a.hit = { t: Date.now(), day, price: q.price, text: a.kind === 'move' ? `${a.symbol} moved ${q.changePct.toFixed(1)}% today (alert at ${a.level}%)` : `${a.symbol} is ${a.kind} ${a.level} at ${q.price}` };
+          dirty = true; fired.push(Object.assign({}, a)); row.hit = a.hit;
+        }
+      }
+    }
+    view.push(row);
+  }
+  if (dirty) saveSettings();
+  return { alerts: view, fired };
+}
+
 // ---------- screener and peers (SEC XBRL frames: one figure for every filer in one request) ----------
 async function frame(tag, unit, period) {
   return diskCached(`frame-${tag}-${period}.json`, 24 * 3600000, () => secLimit(async () => {
@@ -839,6 +948,6 @@ async function search(text) {
 
 module.exports = {
   init, getSettings, setSetting, RANGES: Object.keys(RANGES),
-  chart, quote, quotes, spark, performance, dividends, fred, yieldCurve, eco, news, profile, filings, financials, keyStats, search, screen, peers,
+  chart, quote, quotes, spark, performance, dividends, fred, yieldCurve, eco, news, profile, filings, financials, keyStats, search, screen, peers, portfolio, portfolioEdit, alertAdd, alertRemove, alertsCheck,
   _internal: { buildStatements, parseRss, transform, cikMap, splitFactor, ttmOf },
 };

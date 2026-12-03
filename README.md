@@ -26,7 +26,7 @@ You need a Mac and [Node.js](https://nodejs.org) 20 or newer. Everything runs on
 
     npm run update
 
-Your settings and watchlist are kept in a separate folder and are never touched. Meridian Terminal checks for a newer version when it starts and tells you in the status bar; `UPDATE` inside the app shows the two version numbers.
+Your settings, watchlist, portfolio and alerts are kept in a separate folder and are never touched. Meridian Terminal checks for a newer version when it starts and tells you in the status bar; `UPDATE` inside the app shows the two version numbers.
 
 ### Command list
 
@@ -55,6 +55,8 @@ Run these in the `meridian-terminal` folder.
 | `CF`, `CN` | SEC filings, company news |
 | `WEI`, `FXC`, `GLCO` | World indices, currencies with cross rates, commodities |
 | `W`, `W + NVDA`, `W - NVDA` | Watchlist |
+| `PORT`, `PORT + AAPL 100 185.50`, `PORT SELL AAPL 40` | Portfolio: positions, cost, value, profit and loss, weights |
+| `ALRT AAPL > 400`, `ALRT AAPL MOVE 5`, `ALRT AAPL FILING` | Alerts on a price level, a day move or a new SEC filing; checked every minute while the app is open |
 | `COMP AAPL MSFT SPX 5Y` | Compare returns |
 | `EQS ROE>20 NM>15 REVG>10` | Screen about 5,000 US companies on size, growth, margins, returns, debt and price ratios (`SORT`, `SIC`) |
 | `GC`, `ECO`, `ECST UNRATE` | Treasury curve, US indicators, any FRED series |
