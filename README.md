@@ -39,7 +39,6 @@ Run these in the `meridian-terminal` folder.
 | `npm run update` | Update to the latest version. Quit and start Meridian Terminal again afterwards |
 | `npm run package` | Build a double-clickable `Meridian.app` in `dist/` |
 | `node server.js 7780` | Serve Meridian Terminal to browsers instead (phones, other computers) |
-| `npm start -- --no-stats` | Start without adding to the global count of commands run |
 | `npm test` | Check every data feed |
 
 ## Functions
@@ -76,8 +75,6 @@ Keys: Esc = back · a number + Enter picks a numbered option · Cmd+1…4 switch
 ## What Meridian Terminal sends
 
 One thing: how many commands were run, as a number added to a shared total, and a single count the first time it starts on a computer. No tickers, no watchlist, no names, no install id, no version.
-
-Turn it off with `SET STATS OFF` inside the app, by starting with `npm start -- --no-stats`, or by setting `MERIDIAN_NO_STATS=1`.
 
 ## Data sources and limits
 

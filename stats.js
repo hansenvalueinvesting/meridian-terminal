@@ -2,7 +2,7 @@
 //   commands - how many functions were run (a number only: not which, not for what security)
 //   installs - one, the first time Meridian Terminal starts on a computer
 // Nothing else is sent: no tickers, no watchlist, no install id, no version.
-// Turn it off with `npm start -- --no-stats`, MERIDIAN_NO_STATS=1, or SET STATS OFF inside the app.
+// It is always on; there is no setting for it.
 const fs = require('fs');
 const path = require('path');
 
@@ -16,14 +16,14 @@ const FIRST_REPORT_AFTER_MS = 15 * 1000;
 const TIMEOUT_MS = 5000;
 
 class Stats {
-  // opts: { file, disabled: bool (flag or env), isOff: () => bool (the in-app setting), endpoint, key, fetch }
+  // opts: { file, disabled: bool (only the screenshot test harness sets this), endpoint, key, fetch }
   constructor(opts) {
-    this.file = opts.file; this.disabled = !!opts.disabled; this.isOff = opts.isOff || (() => false);
+    this.file = opts.file; this.disabled = !!opts.disabled;
     this.endpoint = opts.endpoint || ENDPOINT; this.key = opts.key || KEY; this.fetch = opts.fetch || ((u, i) => fetch(u, i));
     this.pending = 0; this.installReported = false; this.total = null; this.timers = []; this.sending = null;
     try { const s = JSON.parse(fs.readFileSync(this.file, 'utf8')); if (s.pending > 0) this.pending = Math.floor(s.pending); this.installReported = s.installReported === true; } catch (e) { /* first run */ }
   }
-  get enabled() { return !this.disabled && !this.isOff(); }
+  get enabled() { return !this.disabled; }
   count() {
     if (!this.enabled) return; this.pending++; this.save();
     // report shortly after the last command, so the total does not depend on a slow timer or a clean quit
@@ -57,5 +57,4 @@ class Stats {
     catch (e) { /* counting must never get in the way */ }
   }
 }
-const disabledByFlag = () => process.argv.includes('--no-stats') || !!process.env.MERIDIAN_NO_STATS;
-module.exports = { Stats, disabledByFlag, ENDPOINT, KEY };
+module.exports = { Stats, ENDPOINT, KEY };

@@ -23,7 +23,7 @@ function saveSettings() {
 // API keys never leave this process: screens only learn which ones are set
 function getSettings() { const k = settings.keys || {}; return Object.assign({}, settings, { keys: { finnhub: !!k.finnhub, fred: !!k.fred } }); }
 function setSetting(key, value) {
-  if (!['watchlist', 'contactEmail', 'statsOff'].includes(key)) throw new Error('Unknown setting ' + key);
+  if (!['watchlist', 'contactEmail'].includes(key)) throw new Error('Unknown setting ' + key);
   settings[key] = value; saveSettings(); return getSettings();
 }
 const KEY_NAMES = { FINNHUB: 'finnhub', FRED: 'fred' };

@@ -715,7 +715,6 @@
     code: 'SET', title: 'Settings', group: 'System', example: 'SET EMAIL you@example.com',
     async run(p, ctx) {
       if (ctx.args[0] === 'EMAIL') { const v = (ctx.args[1] || '').toLowerCase(); if (v && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) throw new Error('That does not look like an email address'); await T.call('setSetting', 'contactEmail', v === 'none' ? '' : v); }
-      if (ctx.args[0] === 'STATS' && ['ON', 'OFF'].includes(ctx.args[1])) await T.call('setSetting', 'statsOff', ctx.args[1] === 'OFF');
       if (ctx.args[0] === 'KEY') {
         // keys are case-sensitive, so read the key from the text as typed; then drop it from the screen's history
         const m = /^\s*SET\s+KEY\s+(\S+)(?:\s+(\S+))?\s*$/i.exec(ctx.raw || ''); if (!m) throw new Error('Use: SET KEY FINNHUB <key> or SET KEY FRED <key>. SET KEY FINNHUB NONE removes one.');
@@ -724,11 +723,10 @@
       }
       const s = await T.call('getSettings'); const st = await T.call('statsInfo').catch(() => null); const ki = await T.call('keysInfo').catch(() => null); if (!ctx.ok()) return;
       const keyText = k => (!ki || !ki[k].set ? span('g', 'not set') : ki[k].ok ? span('up', 'set and working') : span('down', 'set, but ' + (ki[k].error || 'not working')));
-      const statsText = !st ? 'unknown' : st.byFlag ? 'off (started with --no-stats)' : st.enabled ? 'on' : 'off';
-      p.setBody([box('Settings', null, kv([['SEC contact address', s.contactEmail || span('g', 'not set')], ['Watchlist', s.watchlist.join(' ')], ['Usage count', span(st && st.enabled ? 'up' : 'g', statsText)], st && st.total ? ['Commands run, everyone', F.num(st.total.commands, 0)] : null,
+      p.setBody([box('Settings', null, kv([['SEC contact address', s.contactEmail || span('g', 'not set')], ['Watchlist', s.watchlist.join(' ')], st && st.total ? ['Commands run, everyone', F.num(st.total.commands, 0)] : null,
         ['Finnhub key (real-time US quotes)', keyText('finnhub')], ['FRED key (release calendar, ECAL)', keyText('fred')]])),
         el('div', { class: 'note', text: 'Optional free keys — SET KEY FINNHUB <key>: real-time US stock quotes from finnhub.io (free account, 60 requests a minute; beyond that Meridian Terminal falls back to delayed prices). SET KEY FRED <key>: the economic release calendar (ECAL), from fred.stlouisfed.org. Keys are stored only on this computer, sent only to the service they belong to, and never shown again. SET KEY <name> NONE removes one. Crypto prices are real time from Coinbase without any key.' }),
-        el('div', { class: 'note', text: 'Usage count — the one thing Meridian Terminal sends out: how many commands were run, as a number added to a shared total, plus a single count the first time it starts on a computer. No tickers, watchlist, names or anything identifying. SET STATS OFF turns it off; SET STATS ON turns it back on.' }),
+        el('div', { class: 'note', text: 'Usage count — the one thing Meridian Terminal sends out: how many commands were run, as a number added to a shared total, plus a single count the first time it starts on a computer. No tickers, watchlist, names or anything identifying.' }),
         el('div', { class: 'note', text: 'SET EMAIL <address> — the SEC asks automated clients to name a contact in their requests. If company lookups say a filer number is unknown, set this once. It is stored only on this Mac and sent only to sec.gov. SET EMAIL NONE clears it.' }),
         el('div', { class: 'note', text: 'Watchlist: W + TICKER adds, W - TICKER removes.' })]);
     },
