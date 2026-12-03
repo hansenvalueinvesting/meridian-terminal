@@ -117,4 +117,3 @@ html.web #status { height: calc(20px + env(safe-area-inset-bottom)); padding-bot
 table.fa td:first-child { position: sticky; left: 0; background: #000; z-index: 1; }
 table.fa th:first-child { left: 0; z-index: 3; }
 table.fa tr.sel td:first-child, table.fa tr.click:hover td:first-child { background: #14233f; }
-.wbar { display: inline-block; height: 8px; background: var(--amber-dim); vertical-align: middle; }

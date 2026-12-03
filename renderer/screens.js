@@ -26,7 +26,7 @@
       if (!ctx.ok()) return;
       p.setOptions([
         { label: 'GP Chart', run: () => p.exec('GP') }, { label: 'GIP Intraday', run: () => p.exec('GIP') }, { label: 'HP Prices', run: () => p.exec('HP') },
-        ...(ctx.sec.kind === 'equity' ? [{ label: 'FA Financials', run: () => p.exec('FA') }, { label: 'DVD Dividends', run: () => p.exec('DVD') }, { label: 'RV Peers', run: () => p.exec('RV') }, { label: 'DCF Value', run: () => p.exec('DCF') }, { label: 'CF Filings', run: () => p.exec('CF') }] : []),
+        ...(ctx.sec.kind === 'equity' ? [{ label: 'FA Financials', run: () => p.exec('FA') }, { label: 'DVD Dividends', run: () => p.exec('DVD') }, { label: 'RV Peers', run: () => p.exec('RV') }, { label: 'DCF Value', run: () => p.exec('DCF') }, { label: 'INS Insiders', run: () => p.exec('INS') }, { label: 'HDS Holders', run: () => p.exec('HDS') }, { label: 'CF Filings', run: () => p.exec('CF') }] : []),
         { label: 'CN News', run: () => p.exec('CN') },
       ]);
       const pos52 = q.high52 > q.low52 ? Math.max(0, Math.min(100, (q.price - q.low52) / (q.high52 - q.low52) * 100)) : 50;
@@ -306,6 +306,67 @@
     },
   });
 
+  // ================= ownership: INS / HDS / FUND =================
+  register({
+    code: 'INS', title: 'Insider Transactions', group: 'Security', sec: true, alias: ['INSIDER', 'INSIDERS'], example: 'NVDA INS',
+    async run(p, ctx) {
+      if (ctx.sec.kind !== 'equity') throw new Error('INS covers companies that file with the SEC; ' + ctx.sec.display + ' is not one');
+      p.loading('Reading the latest insider filings (Form 4)…');
+      const d = await T.call('insiders', ctx.sec.symbol); if (!ctx.ok()) return;
+      const mode = ctx.args.includes('ALL') ? 'ALL' : 'MKT';
+      p.setOptions([{ label: 'Buys and sells', on: mode === 'MKT', run: () => ctx.redo('') }, { label: 'Everything', on: mode === 'ALL', run: () => ctx.redo('ALL') }, { label: 'HDS Holders', run: () => p.exec('HDS') }]);
+      const rows = d.rows.filter(r => mode === 'ALL' || r.code === 'P' || r.code === 'S');
+      const side = (label, x, cls) => el('span', null, label + ' ', el('b', { class: cls, text: `${x.count} trades · ${F.big(x.shares, 1)} shares · ${F.big(x.value, 1)}` }), span('g', ` by ${x.people} ${x.people === 1 ? 'person' : 'people'}`));
+      p.setBody([
+        el('div', { class: 'readout' }, el('span', null, el('b', { text: d.name })), side('Open-market buys', d.buys, 'up'), side('Sells', d.sells, 'down'), span('g', d.from ? `${F.isoDate(d.from)} to ${F.isoDate(d.to)} · last ${d.filings} filings` : '')),
+        rows.length ? el('table', null, el('tr', null, el('th', { class: 'l', text: 'Date' }), el('th', { class: 'l', text: 'Insider' }), el('th', { class: 'l', text: 'Role' }), el('th', { class: 'l', text: 'Transaction' }), ['Shares', 'Price', 'Value', 'Held after'].map(h => el('th', { text: h })), el('th', { class: 'l', text: 'Plan' })),
+          rows.map(r => el('tr', { class: 'click', onclick: () => T.open(r.url) }, el('td', { class: 'l', text: F.isoDate(r.date) }), el('td', { class: 'l w', text: r.owner }), el('td', { class: 'l g', text: (r.role || '').slice(0, 34) }),
+            el('td', { class: 'l' }, span(r.code === 'P' ? 'up' : r.code === 'S' ? 'down' : 'g', r.what)), el('td', { text: F.num(r.shares, 0) }), el('td', { text: r.price ? F.num(r.price, 2) : '--' }), el('td', { text: r.value ? F.big(r.value, 1) : '--' }), el('td', { class: 'g', text: r.after != null ? F.big(r.after, 1) : '--' }),
+            el('td', { class: 'l g', text: r.planned ? '10b5-1' : '' }))))
+          : el('div', { class: 'note', text: mode === 'ALL' ? 'No share transactions in the latest insider filings.' : 'No open-market buys or sells in the latest insider filings. "Everything" also shows awards, option exercises and tax withholding.' })]);
+      p.message('Source: SEC Form 4 filings · "10b5-1" marks trades made under a pre-arranged plan · click a row to open the filing' + (d.failed ? ` · ${d.failed} filings could not be read` : ''));
+    },
+  });
+  register({
+    code: 'HDS', title: 'Major Holders (5% and over)', group: 'Security', sec: true, alias: ['HOLDERS', 'OWN'], example: 'GME HDS',
+    async run(p, ctx) {
+      if (ctx.sec.kind !== 'equity') throw new Error('HDS covers companies that file with the SEC; ' + ctx.sec.display + ' is not one');
+      p.loading('Reading ownership statements (Schedules 13D and 13G)…');
+      const d = await T.call('holders', ctx.sec.symbol); if (!ctx.ok()) return;
+      p.setOptions([{ label: 'INS Insiders', run: () => p.exec('INS') }, { label: 'CF 13D / 13G filings', run: () => p.exec('CF OWN') }]);
+      p.setBody([
+        el('div', { class: 'readout' }, el('span', null, el('b', { text: d.name })), el('span', null, 'Holders on file ', el('b', { class: 'y', text: String(d.rows.filter(r => !r.gone).length) })), span('g', `from ${d.looked} statements filed since 2025`)),
+        d.rows.length ? el('table', null, el('tr', null, el('th', { class: 'l', text: 'Holder' }), ['% of class', 'Shares'].map(h => el('th', { text: h })), el('th', { class: 'l', text: 'Type' }), el('th', { class: 'l', text: 'Filed' }), el('th', { class: 'l', text: 'Class' })),
+          d.rows.map(r => el('tr', { class: 'click', onclick: () => T.open(r.url) }, el('td', { class: 'l ' + (r.gone ? 'g' : 'w'), text: r.holder + (r.group > 0 ? `  (+${r.group} related)` : '') }),
+            el('td', { class: r.gone ? 'g' : 'y', text: r.pct == null ? '--' : F.num(r.pct, 2) + '%' }), el('td', { text: r.shares == null ? '--' : F.big(r.shares, 1) }),
+            el('td', { class: 'l' }, r.gone ? span('g', 'now under 5%') : r.activist ? span('down', '13D · may seek influence') : span('g', '13G · passive')), el('td', { class: 'l g', text: `${F.isoDate(r.filed)} ${r.form.replace('SCHEDULE ', '')}` }), el('td', { class: 'l g', text: (r.cls || '').slice(0, 30) }))))
+          : el('div', { class: 'note', text: 'No holder has filed a structured 13D or 13G statement about this company since 2025.' + (d.older ? ` ${d.older} older statements are listed under CF.` : '') }),
+        el('div', { class: 'note', text: 'Only investors above 5% of a share class must file these, so this is not the full shareholder list. Each line is that holder\'s latest statement and may be months old. For what a fund manager owns across all stocks, use FUND <name>.' })]);
+      p.message('Source: SEC Schedules 13D and 13G (structured filings, 2025 onward) · click a row to open the statement');
+    },
+  });
+  register({
+    code: 'FUND', title: 'Fund Manager Holdings (13F)', group: 'Markets', alias: ['13F'], example: 'FUND BERKSHIRE HATHAWAY',
+    async run(p, ctx) {
+      const all = ctx.args[ctx.args.length - 1] === 'ALL'; const q = (all ? ctx.args.slice(0, -1) : ctx.args).join(' ');
+      if (!q) throw new Error('Name a fund manager. Examples: FUND BERKSHIRE HATHAWAY · FUND SCION ASSET · FUND PERSHING SQUARE');
+      p.loading('Reading the latest quarterly holdings report (13F)…');
+      const d = await T.call('fund', q); if (!ctx.ok()) return;
+      if (d.choices) { p.setBody([el('div', { class: 'note', text: `Several 13F filers match "${q}". Pick one:` }), el('table', null, el('tr', null, el('th', { class: 'l', text: 'Manager' }), el('th', { text: 'SEC number' })), d.choices.map(c => el('tr', { class: 'click', onclick: () => p.exec('FUND ' + c.cik) }, el('td', { class: 'l w', text: c.name }), el('td', { class: 'g', text: c.cik }))))]); return; }
+      const chgCell = r => el('td', null, r.chg == null ? span('g', '--') : r.chg === 'NEW' ? span('up', 'NEW') : Math.abs(r.chg) < 0.05 ? span('g', 'same') : chg(r.chg, F.pct(r.chg, 1)));
+      const rows = all ? d.rows : d.rows.slice(0, 50);
+      p.setOptions([{ label: 'Top 50', on: !all, run: () => ctx.redo(String(d.cik)) }, { label: 'Top 150', on: all, run: () => ctx.redo(d.cik + ' ALL') }]);
+      p.setBody([
+        el('div', { class: 'readout' }, el('span', null, el('b', { text: d.name })), el('span', null, 'Holdings at ', el('b', { text: F.isoDate(d.period) })), el('span', null, 'Value ', el('b', { class: 'y', text: F.big(d.total) })), el('span', null, 'Positions ', el('b', { text: String(d.count) })), el('span', null, 'Top 10 ', el('b', { text: F.num(d.top10, 0) + '%' })), span('g', `filed ${F.isoDate(d.filed)}${d.prevPeriod ? ' · change vs ' + F.isoDate(d.prevPeriod) : ''}`)),
+        el('table', null, el('tr', null, el('th', { text: '#' }), el('th', { class: 'l', text: 'Issuer' }), el('th', { class: 'l', text: 'Class' }), ['Value', '% of fund', 'Shares', 'Change in shares'].map(h => el('th', { text: h }))),
+          rows.map((r, i) => el('tr', { class: 'click', title: 'CUSIP ' + r.cusip, onclick: () => p.exec('SECF ' + r.name.replace(/[^A-Z0-9 ]/gi, ' ').split(/\s+/).filter(Boolean).slice(0, 2).join(' ')) }, el('td', { class: 'g', text: i + 1 }), el('td', { class: 'l w', text: r.name + (r.pc ? `  [${r.pc.toUpperCase()} option]` : '') }), el('td', { class: 'l g', text: r.cls }),
+            el('td', { text: F.big(r.value, 1) }), el('td', { class: 'y', text: F.num(r.pct, 1) + '%' }), el('td', { text: F.big(r.shares, 1) }), chgCell(r)))),
+        d.exits.length ? el('div', { class: 'note', text: 'Sold out since the previous report: ' + d.exits.map(x => `${x.name}${x.pc ? ' ' + x.pc : ''} (${F.big(x.value, 0)})`).join(' · ') }) : null,
+        el('div', { class: 'note', text: '13F reports list US-listed shares and options a manager held at the quarter end, filed up to 45 days later. They leave out cash, bonds, short positions and most foreign holdings. Click a row to look the company up.' })].filter(Boolean));
+      p.message(`Source: SEC Form 13F, quarter ending ${F.isoDate(d.period)} · FUND <manager name or SEC number>`);
+    },
+  });
+
   // ================= security: CF =================
   const CF_FILTERS = [['ALL', 'All', null], ['PERIODIC', '10-K / 10-Q', ['10-K', '10-Q', '20-F', '40-F']], ['8K', '8-K', ['8-K', '6-K']], ['PROXY', 'Proxy', ['DEF', 'DEFA', 'PRE 14']], ['INSIDER', 'Insider (3/4/5)', ['3', '4', '5']], ['OWN', '13D / 13G', ['SC 13', 'SCHEDULE 13']]];
   register({
@@ -433,76 +494,6 @@
       const names = Object.fromEntries(qs0.map(q => [q.symbol, q.name]));
       await board(p, ctx, [{ name: 'WATCHLIST', rows: list.map(t => [`${t.padEnd(8)} ${(names[t] || '').slice(0, 30)}`, t]) }]);
       p.message('Add: W + TICKER    Remove: W - TICKER    Click a row for its chart');
-    },
-  });
-
-  // ================= portfolio =================
-  register({
-    code: 'PORT', title: 'Portfolio', group: 'Markets', alias: ['PRT'], example: 'PORT + AAPL 100 185.50',
-    async run(p, ctx) {
-      const a = ctx.args;
-      if (a[0] === '+' || a[0] === 'ADD' || a[0] === 'BUY') await T.call('portfolioEdit', 'add', fromSymbol(a[1] || '').symbol, +a[2], a[3] != null ? +a[3] : undefined);
-      else if (a[0] === 'SELL') await T.call('portfolioEdit', 'add', fromSymbol(a[1] || '').symbol, -Math.abs(+a[2]));
-      else if (a[0] === '-' || a[0] === 'DEL' || a[0] === 'REMOVE') await T.call('portfolioEdit', 'remove', fromSymbol(a[1] || '').symbol);
-      if (a.length) { p.history[p.history.length - 1] = 'PORT'; p.current = 'PORT'; p.setTitle('PORT', 'Portfolio'); }
-      if (!ctx.ok()) return;
-      const how = 'Buy: PORT + AAPL 100 185.50 (shares, price paid each)   Sell: PORT SELL AAPL 40   Remove: PORT - AAPL';
-      const tbody = el('tbody'); const head = el('div', { class: 'readout' });
-      const table = el('table', { class: 'board' }, el('thead', null, el('tr', null, el('th', { class: 'l', text: 'Security' }), ['Shares', 'Avg cost', 'Last', 'Day %', 'Value', 'Day P&L', 'Total P&L', 'P&L %', 'Weight', 'Ccy'].map(h => el('th', { text: h })))), tbody);
-      const money = v => (v == null ? '--' : F.num(v, Math.abs(v) >= 100000 ? 0 : 2));
-      const load = async () => {
-        const d = await T.call('portfolio'); if (!ctx.ok()) return;
-        if (!d.rows.length) { p.setBody(el('div', { class: 'note', text: 'The portfolio is empty. ' + how })); return; }
-        const t = d.total;
-        put(head, el('span', null, 'Value ', el('b', { class: 'y', text: 'USD ' + money(t.value) })), el('span', null, 'Cost ', el('b', { text: money(t.basis) })),
-          el('span', null, 'Total P&L ', el('b', { class: F.cls(t.pnl), text: `${F.signed(t.pnl, 0)} (${F.pct(t.pnlPct, 1)})` })), el('span', null, 'Today ', el('b', { class: F.cls(t.dayPnl), text: `${F.signed(t.dayPnl, 0)} (${F.pct(t.dayPct)})` })),
-          d.mixed ? span('g', 'totals in USD at current exchange rates') : null);
-        put(tbody, ...d.rows.map(r => r.price == null
-          ? el('tr', null, el('td', { class: 'lab', text: r.symbol }), el('td', { text: F.num(r.qty, 2) }), el('td', { text: F.num(r.cost, 2) }), el('td', { class: 'l g', colspan: 8, text: r.error || 'no price' }))
-          : el('tr', { class: 'click', onclick: () => openSec(p, r.symbol) }, el('td', { class: 'lab', text: `${r.symbol.padEnd(8)} ${r.name.slice(0, 28)}` }), el('td', { text: F.num(r.qty, r.qty % 1 ? 2 : 0) }), el('td', { text: F.num(r.cost, 2) }), el('td', { class: 'y', text: F.num(r.price, 2) }),
-            el('td', null, chg(r.changePct, F.pct(r.changePct))), el('td', { text: money(r.value) }), el('td', null, chg(r.dayPnl, F.signed(r.dayPnl, 0))), el('td', null, chg(r.pnl, F.signed(r.pnl, 0))), el('td', null, chg(r.pnlPct, F.pct(r.pnlPct, 1))),
-            el('td', null, el('span', { class: 'wbar', style: `width:${Math.max(1, Math.round((r.weight || 0) * 0.6))}px` }), ' ', F.num(r.weight, 1) + '%'), el('td', { class: 'g', text: r.currency }))),
-          el('tr', { class: 'grp' }, el('td', { colspan: 11, text: `TOTAL  USD ${money(t.value)}   P&L ${F.signed(t.pnl, 0)} (${F.pct(t.pnlPct, 1)})   today ${F.signed(t.dayPnl, 0)}` })));
-        p.message(`Updated ${F.local(Date.now())} · delayed prices · ${how}`);
-      };
-      p.setBody([head, table]);
-      p.setOptions([{ label: 'COMP holdings', run: async () => { const d = await T.call('portfolio'); p.exec('COMP ' + d.rows.slice(0, 7).map(r => r.symbol).join(' ') + ' 1Y'); } }, { label: 'ALRT Alerts', run: () => p.exec('ALRT') }]);
-      await load(); p.every(60000, load);
-    },
-  });
-
-  // ================= alerts =================
-  register({
-    code: 'ALRT', title: 'Alerts', group: 'Markets', alias: ['ALERT', 'ALERTS'], example: 'ALRT AAPL > 400',
-    async run(p, ctx) {
-      const a = ctx.args.slice();
-      if (a[0] === '-' || a[0] === 'DEL' || a[0] === 'REMOVE' || a[0] === 'CLEAR') await T.call('alertRemove', a[0] === 'CLEAR' ? (a[1] === 'ALL' ? 'ALL' : 'HIT') : a[1]);
-      else if (a.length || (ctx.argText && ctx.argText.length)) {
-        // forms: AAPL > 400 · AAPL>400 · AAPL < 300 · AAPL MOVE 5 · AAPL FILING · (with a security loaded) > 400
-        const text = a.join(' '); const m = /^(?:([^\s<>]+)\s*)?(>|<|ABOVE|BELOW|MOVE|FILING|FILINGS)\s*([\d.]+)?%?$/.exec(text);
-        if (!m) throw new Error('Not understood. Examples: ALRT AAPL > 400 · ALRT AAPL < 300 · ALRT AAPL MOVE 5 · ALRT AAPL FILING · ALRT - 2');
-        const sym = m[1] ? fromSymbol(m[1]).symbol : p.sec && p.sec.symbol; if (!sym) throw new Error('Name a security. Example: ALRT AAPL > 400');
-        const kind = { '>': 'above', ABOVE: 'above', '<': 'below', BELOW: 'below', MOVE: 'move', FILING: 'filing', FILINGS: 'filing' }[m[2]];
-        await T.call('alertAdd', sym, kind, m[3] != null ? +m[3] : undefined);
-        if (window.Notification && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
-      }
-      if (a.length) { p.history[p.history.length - 1] = 'ALRT'; p.current = 'ALRT'; p.setTitle('ALRT', 'Alerts'); }
-      if (!ctx.ok()) return;
-      const host = el('div');
-      const what = r => (r.kind === 'above' ? `price at or above ${F.num(r.level, 2)}` : r.kind === 'below' ? `price at or below ${F.num(r.level, 2)}` : r.kind === 'move' ? `day move of ${F.num(r.level, 1)}% or more` : 'new SEC filing');
-      const load = async () => {
-        const d = await T.call('alertsCheck'); if (!ctx.ok()) return;
-        if (d.fired.length && window.M.alertFired) window.M.alertFired(d.fired);
-        if (!d.alerts.length) { put(host, el('div', { class: 'note', text: 'No alerts set. Examples: ALRT AAPL > 400 · ALRT AAPL < 300 · ALRT AAPL MOVE 5 (day move in %) · ALRT AAPL FILING (new SEC filing)' })); return; }
-        put(host, el('table', null, el('tr', null, el('th', { text: '#' }), el('th', { class: 'l', text: 'Security' }), el('th', { class: 'l', text: 'Alert when' }), el('th', { text: 'Last' }), el('th', { text: 'Day %' }), el('th', { text: 'Distance' }), el('th', { class: 'l', text: 'Status' })),
-          d.alerts.map(r => el('tr', { class: 'click', onclick: () => (r.hit && r.hit.url ? T.open(r.hit.url) : openSec(p, r.symbol)) }, el('td', { class: 'y', text: r.id }), el('td', { class: 'lab', text: r.symbol }), el('td', { class: 'l', text: what(r) }),
-            el('td', { text: r.price != null ? F.num(r.price, 2) : '--' }), el('td', null, r.changePct != null ? chg(r.changePct, F.pct(r.changePct)) : span('g', '--')), el('td', null, r.gapPct != null ? F.pct(r.gapPct, 1) : span('g', r.latest || '--')),
-            el('td', { class: 'l' }, r.error ? span('down', r.error) : r.hit ? span('up', `TRIGGERED ${F.local(r.hit.t)} · ${r.hit.text}`) : span('g', 'waiting'))))));
-        p.message(`Checked ${F.local(Date.now())} · alerts are checked every minute while Meridian Terminal is open · remove: ALRT - <number> · ALRT CLEAR removes triggered ones`);
-      };
-      p.setBody(host);
-      p.setOptions([{ label: 'Clear triggered', run: () => p.exec('ALRT CLEAR') }, { label: 'PORT Portfolio', run: () => p.exec('PORT') }]);
-      await load(); p.every(60000, load);
     },
   });
 
@@ -734,7 +725,7 @@
     async run(p) {
       const groups = ['Security', 'Markets', 'Macro', 'News', 'System'];
       const rows = groups.flatMap(g => [el('tr', { class: 'grp' }, el('td', { colspan: 3, text: g.toUpperCase() + (g === 'Security' ? '  —  load a security first, or type it in front: AAPL GP' : '') })),
-        ...window.M.ORDER.filter(f => f.group === g).map(f => el('tr', { class: 'click', onclick: () => { if (f.sec && !p.sec) { p.input.value = f.example; p.input.focus(); } else p.exec(['NI', 'ECST', 'SECF', 'COMP', 'EQS'].includes(f.code) ? f.example : f.code); } },
+        ...window.M.ORDER.filter(f => f.group === g).map(f => el('tr', { class: 'click', onclick: () => { if (f.sec && !p.sec) { p.input.value = f.example; p.input.focus(); } else p.exec(['NI', 'ECST', 'SECF', 'COMP', 'EQS', 'FUND'].includes(f.code) ? f.example : f.code); } },
           el('td', { class: 'k', text: f.code + (f.alias && f.alias.length ? '  (' + f.alias.join(', ') + ')' : '') }), el('td', { class: 'w', text: f.title }), el('td', { class: 'e', text: 'e.g. ' + f.example })))]);
       const ver = el('span', { text: '' });
       T.call('updateInfo').then(u => { if (u && u.current) ver.textContent = 'Version ' + u.current; }).catch(() => {});

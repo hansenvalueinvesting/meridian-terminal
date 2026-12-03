@@ -469,6 +469,113 @@ async function filings(symbol, formFilter) {
   return { name: s.name, filings: out };
 }
 
+// ---------- ownership: insiders (Form 4), 5% holders (Schedule 13D/13G), fund portfolios (13F) ----------
+const FOREVER = 3650 * 86400000; // a filed document never changes, so its parsed form is kept
+const unx = t => String(t == null ? '' : t).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;|&#39;/g, "'").trim();
+const num = t => (t === '' || t == null || !Number.isFinite(+t) ? null : +t);
+const xTag = (xml, tag) => { const m = new RegExp(`<(?:\\w+:)?${tag}>([^<]*)<`, 'i').exec(xml); return m ? unx(m[1]) : ''; };
+const xVal = (xml, tag) => { const m = new RegExp(`<${tag}>\\s*<value>([^<]*)<`, 'i').exec(xml); return m ? unx(m[1]) : ''; };
+const xBlocks = (xml, tag) => [...xml.matchAll(new RegExp(`<(?:\\w+:)?${tag}>([\\s\\S]*?)</(?:\\w+:)?${tag}>`, 'gi'))].map(m => m[1]);
+const archive = (cik, acc, doc) => `https://www.sec.gov/Archives/edgar/data/${+cik}/${acc.replace(/-/g, '')}/${doc.replace(/^xsl[^/]+\//, '')}`;
+const secText = (url, timeout = 30000) => secLimit(() => http(url, { ua: secUa(), timeout }));
+async function subsByCik(cik) {
+  return cached('sub:' + (+cik), 10 * 60000, () => secLimit(() => http(`https://data.sec.gov/submissions/CIK${pad(+cik)}.json`, { ua: secUa(), type: 'json' })));
+}
+const recentOf = (sub, test, max) => { const r = sub.filings.recent; const out = []; for (let i = 0; i < r.form.length && out.length < max; i++) if (test(r.form[i])) out.push({ form: r.form[i], acc: r.accessionNumber[i], doc: r.primaryDocument[i], filed: r.filingDate[i], period: r.reportDate[i] }); return out; };
+
+const F4_CODES = { P: 'Buy', S: 'Sell', A: 'Award', M: 'Option exercise', F: 'Tax withholding', G: 'Gift', D: 'Returned to company', C: 'Conversion', X: 'Option exercise', J: 'Other', I: 'Discretionary', W: 'Inheritance', U: 'Tender', L: 'Small acquisition', E: 'Expired', H: 'Expired', Z: 'Trust' };
+async function insiders(symbol) {
+  const cik = +(await cikFor(symbol)); const sub = await submissions(symbol);
+  const list = recentOf(sub, f => f === '4', 40);
+  const parsed = await Promise.all(list.map(f => diskCached(`f4-${f.acc}.json`, FOREVER, async () => {
+    const xml = await secText(archive(cik, f.acc, f.doc));
+    if (+xTag(xml, 'issuerCik') !== cik) return { skip: true }; // the company's own Form 4s about other issuers
+    const rel = xBlocks(xml, 'reportingOwnerRelationship')[0] || '';
+    const flag = t => /^(1|true)$/i.test(xTag(rel, t));
+    const names = xBlocks(xml, 'reportingOwner').map(b => xTag(b, 'rptOwnerName')).filter(Boolean);
+    const role = [flag('isOfficer') ? xTag(rel, 'officerTitle') || 'Officer' : '', flag('isDirector') ? 'Director' : '', flag('isTenPercentOwner') ? '10% owner' : ''].filter(Boolean).join(', ');
+    const tx = xBlocks(xml, 'nonDerivativeTransaction').map(b => ({
+      date: xVal(b, 'transactionDate'), code: xTag(xBlocks(b, 'transactionCoding')[0] || '', 'transactionCode'), security: xVal(b, 'securityTitle'),
+      shares: +xVal(b, 'transactionShares') || 0, price: +xVal(b, 'transactionPricePerShare') || 0, ad: xVal(b, 'transactionAcquiredDisposedCode'), after: +xVal(b, 'sharesOwnedFollowingTransaction') || null,
+    }));
+    return { owner: names[0] || '', others: names.length - 1, role, planned: /^(1|true)$/i.test(xTag(xml, 'aff10b5One')), derivative: xBlocks(xml, 'derivativeTransaction').length, tx };
+  }).then(p => Object.assign({ filed: f.filed, url: archive(cik, f.acc, f.doc.replace(/^(xsl[^/]+\/)?/, '')) , page: `https://www.sec.gov/Archives/edgar/data/${cik}/${f.acc.replace(/-/g, '')}/${f.doc}` }, p)).catch(e => ({ error: e.message, filed: f.filed }))));
+  const rows = [];
+  for (const p of parsed) { if (p.skip || p.error) continue; for (const t of p.tx) rows.push({ date: t.date || p.filed, filed: p.filed, owner: p.owner + (p.others > 0 ? ` +${p.others}` : ''), role: p.role, code: t.code, what: F4_CODES[t.code] || t.code, shares: t.shares, price: t.price, value: t.shares * t.price, ad: t.ad, after: t.after, planned: p.planned, url: p.page }); }
+  rows.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  const sum = code => { const v = rows.filter(r => r.code === code); return { count: v.length, shares: v.reduce((a, r) => a + r.shares, 0), value: v.reduce((a, r) => a + r.value, 0), people: new Set(v.map(r => r.owner)).size }; };
+  const failed = parsed.filter(p => p.error).length;
+  if (failed && failed === parsed.length) throw new Error(parsed[0].error);
+  return { name: sub.name, filings: list.length, from: rows.length ? rows[rows.length - 1].date : null, to: rows.length ? rows[0].date : null, buys: sum('P'), sells: sum('S'), rows, failed };
+}
+
+async function holders(symbol) {
+  const cik = +(await cikFor(symbol)); const sub = await submissions(symbol);
+  const list = recentOf(sub, f => /^SCHEDULE 13[DG]/.test(f), 60);
+  const older = recentOf(sub, f => /^SC 13[DG]/.test(f), 200).length;
+  const parsed = await Promise.all(list.map(f => diskCached(`s13-${f.acc}.json`, FOREVER, async () => {
+    const xml = await secText(archive(cik, f.acc, f.doc));
+    if (+xTag(xml, 'issuerCik') !== cik) return { skip: true }; // filings the company made as a holder of something else
+    const people = [...xBlocks(xml, 'coverPageHeaderReportingPersonDetails'), ...xBlocks(xml, 'reportingPersonInfo')].map(b => ({
+      name: xTag(b, 'reportingPersonName'), shares: num(xTag(b, 'reportingPersonBeneficiallyOwnedAggregateNumberOfShares') || xTag(b, 'aggregateAmountOwned')),
+      pct: num(xTag(b, 'classPercent') || xTag(b, 'percentOfClass')), type: xTag(b, 'typeOfReportingPerson'),
+    })).filter(x => x.name);
+    return { people, cls: xTag(xml, 'securitiesClassTitle'), event: xTag(xml, 'eventDateRequiresFilingThisStatement') || xTag(xml, 'dateOfEvent') };
+  }).then(p => Object.assign({ form: f.form, filed: f.filed, url: `https://www.sec.gov/Archives/edgar/data/${cik}/${f.acc.replace(/-/g, '')}/${f.doc}` }, p)).catch(e => ({ error: e.message }))));
+  const seen = new Set(); const rows = [];
+  for (const p of parsed) { // newest first: keep each holder's latest statement
+    if (p.skip || p.error || !p.people || !p.people.length) continue;
+    const top = p.people.slice().sort((a, b) => (b.pct || 0) - (a.pct || 0))[0]; const key = top.name.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (seen.has(key)) continue; seen.add(key);
+    rows.push({ holder: top.name, group: p.people.length - 1, shares: top.shares, pct: top.pct, form: p.form, activist: /13D/.test(p.form), filed: p.filed, event: p.event, cls: p.cls, url: p.url, gone: top.pct != null && top.pct < 5 });
+  }
+  rows.sort((a, b) => (b.pct || 0) - (a.pct || 0));
+  return { name: sub.name, rows, looked: list.length, older };
+}
+
+// A 13F filer by ticker, CIK number or name
+async function findManager(query) {
+  const q = String(query || '').trim(); if (!q) throw new Error('Name a fund manager. Examples: FUND BERKSHIRE HATHAWAY · FUND SCION ASSET · FUND 1067983');
+  if (/^\d{4,10}$/.test(q)) return { cik: +q };
+  const xml = await secText(`https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&company=${encodeURIComponent(q)}&type=13F-HR&dateb=&owner=include&count=40&output=atom`);
+  const single = /<conformed-name>([^<]*)</.exec(xml);
+  if (single) return { cik: +xTag(xml, 'cik'), name: unx(single[1]) };
+  const choices = xBlocks(xml, 'company-info').map(b => ({ cik: +xTag(b, 'cik'), name: xTag(b, 'name') })).filter(c => c.cik && c.name);
+  if (!choices.length) { const t = cikMap[normTicker(q)]; if (t && !/\s/.test(q)) return { cik: +t.cik, name: t.name }; throw new Error(`No 13F filer has a name starting with "${q}". Try the start of its legal name, e.g. FUND BERKSHIRE HATHAWAY.`); }
+  const exact = choices.filter(c => c.name.toUpperCase().replace(/[^A-Z0-9 ]/g, '').startsWith(q.toUpperCase()));
+  return choices.length === 1 ? choices[0] : { choices: (exact.length ? exact : choices).slice(0, 40) };
+}
+async function load13F(cik, f) {
+  return diskCached(`13f-${f.acc}.json`, FOREVER, async () => {
+    const dir = `https://www.sec.gov/Archives/edgar/data/${cik}/${f.acc.replace(/-/g, '')}`;
+    const idx = JSON.parse(await secText(dir + '/index.json'));
+    const files = idx.directory.item.filter(x => /\.xml$/i.test(x.name) && !/primary_doc/i.test(x.name)).sort((a, b) => (+b.size || 0) - (+a.size || 0));
+    if (!files.length) throw new Error('This 13F filing has no holdings table');
+    if (+files[0].size > 60e6) throw new Error('This manager\'s holdings table is too large to load here (over 60 MB)');
+    const xml = await secText(dir + '/' + files[0].name, 120000);
+    const by = new Map();
+    for (const b of xBlocks(xml, 'infoTable')) {
+      const cusip = xTag(b, 'cusip').toUpperCase(), pc = xTag(b, 'putCall'); const key = cusip + '|' + pc;
+      const cur = by.get(key) || { name: xTag(b, 'nameOfIssuer'), cls: xTag(b, 'titleOfClass'), cusip, pc, value: 0, shares: 0 };
+      cur.value += +xTag(b, 'value') || 0; cur.shares += +xTag(b, 'sshPrnamt') || 0; by.set(key, cur);
+    }
+    return { period: f.period, filed: f.filed, holdings: [...by.values()] };
+  });
+}
+async function fund(query) {
+  const m = await findManager(query); if (m.choices) return { choices: m.choices };
+  const sub = await subsByCik(m.cik);
+  const list = recentOf(sub, f => f === '13F-HR', 2);
+  if (!list.length) throw new Error(`${sub.name} has not filed a 13F holdings report`);
+  const [now, prev] = await Promise.all([load13F(m.cik, list[0]), list[1] ? load13F(m.cik, list[1]).catch(() => null) : null]);
+  const old = new Map((prev ? prev.holdings : []).map(h => [h.cusip + '|' + h.pc, h]));
+  const total = now.holdings.reduce((a, h) => a + h.value, 0);
+  const rows = now.holdings.map(h => { const o = old.get(h.cusip + '|' + h.pc); return Object.assign({}, h, { pct: total ? (h.value / total) * 100 : null, prevShares: o ? o.shares : null, chg: !prev ? null : !o ? 'NEW' : o.shares ? (h.shares / o.shares - 1) * 100 : null }); }).sort((a, b) => b.value - a.value);
+  const held = new Set(now.holdings.map(h => h.cusip + '|' + h.pc));
+  const exits = prev ? prev.holdings.filter(h => !held.has(h.cusip + '|' + h.pc)).sort((a, b) => b.value - a.value).slice(0, 30) : [];
+  return { cik: m.cik, name: sub.name, period: now.period, filed: now.filed, prevPeriod: prev ? prev.period : null, total, count: rows.length, rows: rows.slice(0, 150), exits, top10: rows.slice(0, 10).reduce((a, r) => a + (r.pct || 0), 0) };
+}
+
 // --- financial statements from XBRL company facts ---
 const DAY = 86400000;
 const ROWS = {
@@ -811,104 +918,6 @@ async function worldEco(iso) {
   });
 }
 
-// ---------- portfolio ----------
-// settings.portfolio = [{ symbol, qty, cost }]  (cost = average price paid per share, in the security's currency)
-async function fxToUsd(currencies) {
-  const need = [...new Set(currencies.filter(c => c && c !== 'USD'))]; const out = { USD: 1 };
-  const qs = await quotes(need.map(c => (c === 'GBp' ? 'GBPUSD=X' : c + 'USD=X')));
-  need.forEach((c, i) => { const q = qs[i]; out[c] = q && !q.error && q.price ? (c === 'GBp' ? q.price / 100 : q.price) : null; });
-  return out;
-}
-function portfolioEdit(action, symbol, qty, cost) {
-  const list = (settings.portfolio || []).map(p => Object.assign({}, p));
-  symbol = String(symbol || '').toUpperCase(); if (!symbol) throw new Error('Name a security. Example: PORT + AAPL 100 185.50');
-  const i = list.findIndex(p => p.symbol === symbol);
-  if (action === 'remove') { if (i < 0) throw new Error(symbol + ' is not in the portfolio'); list.splice(i, 1); }
-  else {
-    if (!Number.isFinite(qty) || qty === 0) throw new Error('Give a number of shares. Example: PORT + AAPL 100 185.50');
-    if (qty > 0 && !(cost > 0)) throw new Error('Give the price paid per share. Example: PORT + AAPL 100 185.50');
-    if (i < 0) { if (qty < 0) throw new Error(symbol + ' is not in the portfolio, so there is nothing to sell'); list.push({ symbol, qty, cost }); }
-    else {
-      const p = list[i]; const total = p.qty + qty;
-      if (total < -1e-9) throw new Error(`The portfolio holds only ${p.qty} ${symbol}`);
-      if (Math.abs(total) < 1e-9) list.splice(i, 1);
-      else { if (qty > 0) p.cost = (p.qty * p.cost + qty * cost) / total; p.qty = total; } // a sale leaves the average cost as it was
-    }
-  }
-  settings.portfolio = list; saveSettings(); return list;
-}
-async function portfolio() {
-  const list = settings.portfolio || [];
-  const qs = await quotes(list.map(p => p.symbol));
-  const fx = await fxToUsd(qs.map(q => q && q.currency));
-  const rows = list.map((p, i) => {
-    const q = qs[i] || {}; const rate = q.currency ? fx[q.currency] : null; const ok = !q.error && q.price != null;
-    const value = ok ? p.qty * q.price : null, basis = p.qty * p.cost;
-    return { symbol: p.symbol, name: q.name || '', currency: q.currency || '', qty: p.qty, cost: p.cost, price: ok ? q.price : null, changePct: ok ? q.changePct : null, error: q.error || null,
-      value, basis, dayPnl: ok && q.change != null ? p.qty * q.change : null, pnl: ok ? value - basis : null, pnlPct: ok && basis ? (value / basis - 1) * 100 : null,
-      valueUsd: ok && rate ? value * rate : null, basisUsd: rate ? basis * rate : null, dayPnlUsd: ok && rate && q.change != null ? p.qty * q.change * rate : null };
-  });
-  const sum = k => rows.reduce((a, r) => a + (r[k] || 0), 0);
-  const value = sum('valueUsd'), basis = rows.filter(r => r.valueUsd != null).reduce((a, r) => a + (r.basisUsd || 0), 0), day = sum('dayPnlUsd');
-  rows.forEach(r => { r.weight = r.valueUsd != null && value ? (r.valueUsd / value) * 100 : null; });
-  return { rows, total: { value, basis, pnl: value - basis, pnlPct: basis ? (value / basis - 1) * 100 : null, dayPnl: day, dayPct: value - day ? (day / (value - day)) * 100 : null }, mixed: rows.some(r => r.currency && r.currency !== 'USD') };
-}
-
-// ---------- alerts ----------
-// settings.alerts = [{ id, symbol, kind: 'above'|'below'|'move'|'filing', level, created, hit: {t, price, text} | null, seen }]
-function alertAdd(symbol, kind, level) {
-  symbol = String(symbol || '').toUpperCase();
-  if (!symbol || !['above', 'below', 'move', 'filing'].includes(kind)) throw new Error('Examples: ALRT AAPL > 400 · ALRT AAPL < 300 · ALRT AAPL MOVE 5 · ALRT AAPL FILING');
-  if (kind !== 'filing' && !(level > 0)) throw new Error('Give a positive number. Example: ALRT AAPL > 400');
-  const list = settings.alerts || []; const id = list.reduce((m, a) => Math.max(m, a.id), 0) + 1;
-  list.push({ id, symbol, kind, level: kind === 'filing' ? null : level, created: Date.now(), hit: null, seen: null });
-  settings.alerts = list; saveSettings(); return list;
-}
-function alertRemove(id) {
-  const list = settings.alerts || [];
-  settings.alerts = id === 'ALL' ? [] : id === 'HIT' ? list.filter(a => !a.hit || a.kind === 'filing') : list.filter(a => a.id !== +id);
-  if (settings.alerts.length === list.length && id !== 'ALL' && id !== 'HIT') throw new Error('No alert number ' + id);
-  saveSettings(); return settings.alerts;
-}
-// Looks at every live alert once. Returns the list with current prices, plus the alerts that fired on this pass.
-async function alertsCheck() {
-  const list = settings.alerts || []; const fired = []; let dirty = false;
-  const priceSyms = [...new Set(list.filter(a => a.kind !== 'filing').map(a => a.symbol))];
-  const qs = await quotes(priceSyms); const by = Object.fromEntries(priceSyms.map((s, i) => [s, qs[i]]));
-  const view = [];
-  for (const a of list) {
-    const row = Object.assign({}, a);
-    if (a.kind === 'filing') {
-      try {
-        const f = (await filings(a.symbol)).filings[0];
-        if (f) {
-          row.latest = `${f.form} filed ${f.date}`;
-          const key = f.url;
-          if (a.seen == null) { a.seen = key; dirty = true; }
-          else if (a.seen !== key) { a.seen = key; a.hit = { t: Date.now(), text: `${a.symbol} filed a ${f.form} on ${f.date}`, url: f.url }; dirty = true; fired.push(Object.assign({}, a)); row.hit = a.hit; }
-        }
-      } catch (e) { row.error = e.message; }
-    } else {
-      const q = by[a.symbol];
-      if (!q || q.error || q.price == null) row.error = (q && q.error) || 'no price';
-      else {
-        row.price = q.price; row.changePct = q.changePct;
-        row.gapPct = a.kind === 'move' ? null : (a.level / q.price - 1) * 100;
-        const on = a.kind === 'above' ? q.price >= a.level : a.kind === 'below' ? q.price <= a.level : Math.abs(q.changePct || 0) >= a.level;
-        // a move alert fires once per trading day; price levels fire once and then wait to be cleared
-        const day = new Date(q.time || Date.now()).toISOString().slice(0, 10);
-        if (on && (!a.hit || (a.kind === 'move' && a.hit.day !== day))) {
-          a.hit = { t: Date.now(), day, price: q.price, text: a.kind === 'move' ? `${a.symbol} moved ${q.changePct.toFixed(1)}% today (alert at ${a.level}%)` : `${a.symbol} is ${a.kind} ${a.level} at ${q.price}` };
-          dirty = true; fired.push(Object.assign({}, a)); row.hit = a.hit;
-        }
-      }
-    }
-    view.push(row);
-  }
-  if (dirty) saveSettings();
-  return { alerts: view, fired };
-}
-
 // ---------- screener and peers (SEC XBRL frames: one figure for every filer in one request) ----------
 async function frame(tag, unit, period) {
   return diskCached(`frame-${tag}-${period}.json`, 24 * 3600000, () => secLimit(async () => {
@@ -1048,6 +1057,6 @@ async function search(text) {
 
 module.exports = {
   init, getSettings, setSetting, RANGES: Object.keys(RANGES),
-  chart, quote, quotes, spark, performance, dividends, fred, yieldCurve, eco, news, profile, filings, financials, keyStats, search, screen, peers, portfolio, portfolioEdit, alertAdd, alertRemove, alertsCheck, setKey, keysInfo, econCalendar, worldEco,
+  chart, quote, quotes, spark, performance, dividends, fred, yieldCurve, eco, news, profile, filings, financials, keyStats, search, screen, peers, insiders, holders, fund, setKey, keysInfo, econCalendar, worldEco,
   _internal: { buildStatements, parseRss, transform, cikMap, splitFactor, ttmOf },
 };

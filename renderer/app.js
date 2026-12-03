@@ -231,16 +231,6 @@
       } catch (e) { /* the check is optional */ }
     };
     setTimeout(checkUpdate, 4000); setInterval(checkUpdate, 6 * 3600000);
-    // alerts: look once a minute; a triggered alert shows in the status bar and as a system notification
-    const alertFired = fired => {
-      const left = document.getElementById('status-left'); const old = left.querySelector('.alrt'); if (old) old.remove();
-      const text = fired.map(a => a.hit.text).join(' · ');
-      left.prepend(el('span', { class: 'upd alrt', title: 'Open the alerts screen', onclick: e => { e.currentTarget.remove(); panels[active].exec('ALRT'); }, text: 'ALERT — ' + text }), ' ');
-      try { if (window.Notification && Notification.permission === 'granted') new Notification('Meridian Terminal alert', { body: text }); } catch (e) { /* notifications are optional */ }
-    };
-    window.M.alertFired = alertFired;
-    const checkAlerts = async () => { try { const d = await T.call('alertsCheck'); if (d.fired.length) alertFired(d.fired); } catch (e) { /* next minute */ } };
-    setTimeout(checkAlerts, 8000); setInterval(checkAlerts, 60000);
     window.__run = cmd => panels[active].exec(cmd);
     window.__panel = i => setActive(i);
     window.__grid = on => setGrid(on);
