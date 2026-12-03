@@ -384,6 +384,33 @@
     },
   });
 
+  // ================= annual report changes =================
+  register({
+    code: 'KDIFF', title: 'Annual Report Changes (10-K)', group: 'Security', sec: true, alias: ['DIFF', 'TENK', 'ARC'], example: 'NVDA KDIFF',
+    async run(p, ctx) {
+      p.loading('Reading the two latest annual reports…');
+      const d = await T.call('reportDiff', ctx.sec.symbol); if (!ctx.ok()) return;
+      const want = ctx.args[0] || '1A'; const s = d.sections.find(x => x.key === want) || d.sections.find(x => x.key === '1A') || d.sections[0];
+      p.setOptions(d.sections.map(x => ({ label: x.key + ' ' + x.title, on: x === s, run: () => ctx.redo(x.key) })));
+      const CAP = 120; const more = (n) => n > CAP ? el('div', { class: 'note', text: (n - CAP) + ' more not shown. Open the report for the rest.' }) : null;
+      const head = (t, n, c) => el('div', { class: 'kd-h ' + c, text: t + ' · ' + n });
+      const grow = (s.newWords - s.oldWords) / s.oldWords * 100;
+      p.setBody([
+        el('div', { class: 'sub' }, el('span', { class: 'w', text: d.name }), el('span', { class: 'g', text: '  Item ' + s.key + ' ' + s.title + '  ' }),
+          el('span', { class: 'g', text: 'FY ending ' }), el('span', { class: 'w', text: F.isoDate(d.cur.period) }), el('span', { class: 'g', text: ' against ' }), el('span', { class: 'w', text: F.isoDate(d.old.period) }),
+          el('span', { class: 'g', text: '  Length ' }), el('span', { class: 'w', text: s.newWords.toLocaleString("en-US") + ' words' }), el('span', { class: grow >= 0 ? 'up' : 'dn', text: ' ' + (grow >= 0 ? '+' : '') + grow.toFixed(0) + '%' })),
+        el('div', { class: 'kd' },
+          head('New this year', s.added.length, 'up'), s.added.slice(0, CAP).map(t => el('p', { class: 'kd-a', text: t })), more(s.added.length),
+          head('Reworded', s.changed.length, 'y'), s.changed.slice(0, CAP).map(c => c.segs
+            ? el('p', { class: 'kd-c' }, c.segs.map(([t, w]) => el(t === '=' ? 'span' : t === '+' ? 'ins' : 'del', { text: w + ' ' })))
+            : el('p', { class: 'kd-c' }, el('del', { text: c.old }), el('br'), el('ins', { text: c.text }))), more(s.changed.length),
+          head('Dropped', s.removed.length, 'dn'), s.removed.slice(0, CAP).map(t => el('p', { class: 'kd-r', text: t })), more(s.removed.length)),
+      ].filter(Boolean));
+      p.setOptions(d.sections.map(x => ({ label: x.key + ' ' + x.title, on: x === s, run: () => ctx.redo(x.key) })).concat([{ label: 'Open new 10-K', run: () => T.open(d.cur.url) }, { label: 'Open old 10-K', run: () => T.open(d.old.url) }]));
+      p.message('Source: SEC Form 10-K filed ' + F.isoDate(d.cur.filed) + ' and ' + F.isoDate(d.old.filed) + ' · green is new wording, red struck-through is last year’s');
+    },
+  });
+
   // ================= news =================
   function newsTable(p, items) {
     if (!items.length) return el('div', { class: 'note', text: 'No stories found' });

@@ -57,6 +57,7 @@ Run these in the `meridian-terminal` folder.
 | `WEI`, `FXC`, `GLCO` | World indices, currencies with cross rates, commodities |
 | `W`, `W + NVDA`, `W - NVDA` | Watchlist |
 | `COMP AAPL MSFT SPX 5Y` | Compare returns |
+| `KDIFF`, `KDIFF 7` | What changed since last year's 10-K: new, reworded and dropped paragraphs in Business, Risk Factors, Legal, MD&A and Market Risk |
 | `INS` | Insider trades from SEC Form 4: buys, sells, price, shares held after, pre-arranged plans |
 | `HDS` | Holders of 5% or more, from Schedule 13D and 13G filings |
 | `FUND BERKSHIRE HATHAWAY` | A fund manager's quarterly 13F portfolio, with the change since the quarter before |

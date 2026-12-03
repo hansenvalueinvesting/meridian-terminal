@@ -918,6 +918,62 @@ async function worldEco(iso) {
   });
 }
 
+// ---------- annual report: what changed since last year's 10-K ----------
+const K_ITEMS = [['1', 'Business'], ['1A', 'Risk Factors'], ['3', 'Legal Proceedings'], ['7', "Management's Discussion"], ['7A', 'Market Risk']];
+function reportParas(html) {
+  let t = html.replace(/<ix:header[\s\S]*?<\/ix:header>/gi, ' ').replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<\/(p|div|tr|li|h\d|table)>|<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;|&#160;|&#xa0;/gi, ' ').replace(/&#(\d+);/g, (m, n) => String.fromCodePoint(+n)).replace(/&#x([0-9a-f]+);/gi, (m, n) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/&rsquo;|&lsquo;/g, "'").replace(/&ldquo;|&rdquo;/g, '"').replace(/&mdash;|&ndash;/g, '-');
+  t = unx(t).replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-');
+  return t.split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(l => l && !/^(\d+|table of contents|.{0,40}\|\s*\d{4} form 10-k\s*\|\s*\d+)$/i.test(l));
+}
+function reportSections(paras) {
+  const heads = []; // every line that opens an item; the contents page lists them too, so the longest run wins
+  paras.forEach((l, i) => { const m = /^item\s*(\d{1,2}[abc]?)\s*[.:\-]?\s*(.{0,170})$/i.exec(l); if (m) heads.push({ key: m[1].toUpperCase(), i }); });
+  const out = {};
+  heads.forEach((h, k) => { const end = k + 1 < heads.length ? heads[k + 1].i : paras.length; const body = paras.slice(h.i + 1, end); const len = body.reduce((n, l) => n + l.length, 0); if (!out[h.key] || len > out[h.key].len) out[h.key] = { len, body }; });
+  return out;
+}
+const words = s => s.toLowerCase().match(/[a-z0-9$%.]+/g) || [];
+function wordDiff(a, b) {
+  const A = a.split(' '), B = b.split(' '); if (A.length * B.length > 250000) return null;
+  const n = A.length, m = B.length, W = m + 1, L = new Uint16Array((n + 1) * W);
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i * W + j] = A[i] === B[j] ? L[(i + 1) * W + j + 1] + 1 : Math.max(L[(i + 1) * W + j], L[i * W + j + 1]);
+  const segs = []; const push = (t, w) => { const l = segs[segs.length - 1]; if (l && l[0] === t) l[1] += ' ' + w; else segs.push([t, w]); };
+  let i = 0, j = 0;
+  while (i < n && j < m) { if (A[i] === B[j]) { push('=', A[i]); i++; j++; } else if (L[(i + 1) * W + j] >= L[i * W + j + 1]) push('-', A[i++]); else push('+', B[j++]); }
+  while (i < n) push('-', A[i++]); while (j < m) push('+', B[j++]);
+  return segs;
+}
+function sectionDiff(oldP, newP) {
+  const long = l => l.length >= 60; const norm = l => words(l).join(' ');
+  const oldSet = new Set(oldP.map(norm)), newSet = new Set(newP.map(norm));
+  let added = newP.filter(l => long(l) && !oldSet.has(norm(l))), removed = oldP.filter(l => long(l) && !newSet.has(norm(l)));
+  const rs = removed.map(l => new Set(words(l))); const used = new Set(); const changed = []; const fresh = [];
+  for (const l of added) {
+    const w = new Set(words(l)); let best = -1, score = 0;
+    rs.forEach((r, k) => { if (used.has(k) || r.size > w.size * 2.5 || w.size > r.size * 2.5) return; let c = 0; for (const x of w) if (r.has(x)) c++; const j = c / (w.size + r.size - c); if (j > score) { score = j; best = k; } });
+    if (best >= 0 && score >= 0.5) { used.add(best); changed.push({ segs: wordDiff(removed[best], l), old: removed[best], text: l }); } else fresh.push(l);
+  }
+  const count = p => p.reduce((n, l) => n + l.split(' ').length, 0);
+  return { added: fresh, removed: removed.filter((l, k) => !used.has(k)), changed, oldWords: count(oldP), newWords: count(newP) };
+}
+async function reportDiff(symbol) {
+  const cik = +(await cikFor(symbol)); const sub = await submissions(symbol);
+  const list = recentOf(sub, f => f === '10-K', 2);
+  if (list.length < 2) throw new Error(sub.name + ' has fewer than two annual reports on Form 10-K among the recent filings the SEC lists (very frequent filers such as banks push the older one off the list; foreign filers use Form 20-F, which this screen does not read)');
+  const [b, a] = list; // b = newest
+  return diskCached('kdiff-' + a.acc + '-' + b.acc + '.json', FOREVER, async () => {
+    const [ta, tb] = await Promise.all([a, b].map(f => secText(archive(cik, f.acc, f.doc), 90000)));
+    const sa = reportSections(reportParas(ta)), sb = reportSections(reportParas(tb));
+    const sections = K_ITEMS.filter(([k]) => sa[k] && sb[k] && sa[k].len > 500 && sb[k].len > 500).map(([k, title]) => Object.assign({ key: k, title }, sectionDiff(sa[k].body, sb[k].body)));
+    if (!sections.length) throw new Error('Could not find the numbered items in these two reports (some companies put them in an exhibit or use an unusual layout)');
+    const info = f => ({ filed: f.filed, period: f.period, url: archive(cik, f.acc, f.doc) });
+    return { name: sub.name, old: info(a), cur: info(b), sections };
+  });
+}
+
 // ---------- screener and peers (SEC XBRL frames: one figure for every filer in one request) ----------
 async function frame(tag, unit, period) {
   return diskCached(`frame-${tag}-${period}.json`, 24 * 3600000, () => secLimit(async () => {
@@ -1057,6 +1113,6 @@ async function search(text) {
 
 module.exports = {
   init, getSettings, setSetting, RANGES: Object.keys(RANGES),
-  chart, quote, quotes, spark, performance, dividends, fred, yieldCurve, eco, news, profile, filings, financials, keyStats, search, screen, peers, insiders, holders, fund, setKey, keysInfo, econCalendar, worldEco,
+  chart, quote, quotes, spark, performance, dividends, fred, yieldCurve, eco, news, profile, filings, financials, keyStats, search, screen, peers, insiders, holders, fund, reportDiff, setKey, keysInfo, econCalendar, worldEco,
   _internal: { buildStatements, parseRss, transform, cikMap, splitFactor, ttmOf },
 };

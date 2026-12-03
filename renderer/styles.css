@@ -117,3 +117,11 @@ html.web #status { height: calc(20px + env(safe-area-inset-bottom)); padding-bot
 table.fa td:first-child { position: sticky; left: 0; background: #000; z-index: 1; }
 table.fa th:first-child { left: 0; z-index: 3; }
 table.fa tr.sel td:first-child, table.fa tr.click:hover td:first-child { background: #14233f; }
+
+.kd { max-width: 1100px; }
+.kd p { margin: 6px 0; padding: 4px 8px; line-height: 1.45; border-left: 2px solid var(--line, #333); white-space: normal; }
+.kd-h { margin: 14px 0 4px; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; }
+.kd p.kd-a { border-left-color: #00d26a; }
+.kd p.kd-r { border-left-color: #ff4040; color: #999; }
+.kd ins { color: #00d26a; text-decoration: none; }
+.kd del { color: #ff5a5a; text-decoration: line-through; }
