@@ -6,7 +6,7 @@ const updater = require('./updater.js');
 const { Stats, disabledByFlag } = require('./stats.js');
 let stats;
 
-const API = ['chart', 'quote', 'quotes', 'spark', 'performance', 'fred', 'yieldCurve', 'eco', 'news', 'profile', 'filings', 'financials', 'keyStats', 'search', 'getSettings', 'setSetting'];
+const API = ['chart', 'quote', 'quotes', 'spark', 'performance', 'dividends', 'fred', 'yieldCurve', 'eco', 'news', 'profile', 'filings', 'financials', 'keyStats', 'search', 'getSettings', 'setSetting'];
 let win;
 
 function createWindow() {

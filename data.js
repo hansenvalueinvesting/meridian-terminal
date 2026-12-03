@@ -67,7 +67,9 @@ const RANGES = {
 };
 
 async function rawChart(symbol, range, interval, events) {
-  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range}&interval=${interval}&includePrePost=false${events ? '&events=div,splits' : ''}`;
+  // range=max comes back cut short for some long-listed stocks, so ask for the whole span by date instead
+  const span = range === 'max' ? `period1=0&period2=${(Math.floor(Date.now() / 86400000) + 2) * 86400}` : `range=${range}`;
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?${span}&interval=${interval}&includePrePost=false${events ? '&events=div,splits' : ''}`;
   const ttl = /m$/.test(interval) && interval !== '1mo' ? 30000 : 60000;
   return cached('yc:' + url, ttl, () => yLimit(async () => {
     let j;
@@ -157,6 +159,38 @@ async function performance(symbol) {
     r5d: ret(at(d, 7 * D)), r1m: ret(at(d, 30 * D)), r3m: ret(at(d, 91 * D)), r6m: ret(at(d, 182 * D)),
     rytd: ytdIdx > 0 ? ret(d[ytdIdx - 1]) : ret(d[0]), r1y: ret(d[0]), r3y: w.length ? ret(at(w, 3 * 365 * D)) : null, r5y: w.length ? ret(w[0]) : null,
     vol1y: vol, sma50: sma(50), sma200: sma(200), avgVol3m: d.slice(-63).reduce((a, b) => a + b.v, 0) / Math.min(63, d.length), divTTM,
+  };
+}
+
+// splits and dividends over the whole price history
+async function corporateActions(symbol) {
+  const res = await rawChart(symbol, 'max', '1mo', true);
+  const ev = res.events || {};
+  const splits = Object.values(ev.splits || {}).filter(x => x.numerator > 0 && x.denominator > 0)
+    .map(x => ({ t: x.date * 1000, date: new Date(x.date * 1000).toISOString().slice(0, 10), ratio: x.numerator / x.denominator, text: x.splitRatio || `${x.numerator}:${x.denominator}` })).sort((a, b) => a.t - b.t);
+  const dividends = Object.values(ev.dividends || {}).map(x => ({ t: x.date * 1000, amount: x.amount })).sort((a, b) => a.t - b.t);
+  return { meta: res.meta, splits, dividends };
+}
+
+// dividend history: every payment, yearly totals, growth
+async function dividends(symbol) {
+  const [ca, q] = await Promise.all([corporateActions(symbol), quote(symbol)]);
+  const off = (ca.meta.gmtoffset || 0) * 1000;
+  const pays = ca.dividends.map(x => ({ t: x.t, date: new Date(x.t + off).toISOString().slice(0, 10), amount: x.amount }));
+  const byYear = new Map();
+  for (const p of pays) { const y = +p.date.slice(0, 4); const cur = byYear.get(y) || { year: y, total: 0, count: 0 }; cur.total += p.amount; cur.count++; byYear.set(y, cur); }
+  const years = [...byYear.values()].sort((a, b) => a.year - b.year);
+  const thisYear = new Date().getUTCFullYear();
+  years.forEach((y, i) => { y.partial = y.year === thisYear; y.growth = i > 0 && years[i - 1].total > 0 && years[i - 1].year === y.year - 1 && !y.partial ? (y.total / years[i - 1].total - 1) * 100 : null; });
+  const full = years.filter(y => !y.partial);
+  const cagr = n => { if (full.length <= n) return null; const a = full[full.length - 1], b = full[full.length - 1 - n]; return b.total > 0 && a.total > 0 && a.year - b.year === n ? (Math.pow(a.total / b.total, 1 / n) - 1) * 100 : null; };
+  let streak = 0; for (let i = full.length - 1; i > 0 && full[i].year - full[i - 1].year === 1 && full[i].total > full[i - 1].total * 1.0001; i--) streak++;
+  const now = Date.now();
+  const ttm = pays.filter(p => p.t > now - 365 * 86400000).reduce((a, p) => a + p.amount, 0);
+  return {
+    symbol: q.symbol, name: q.name, currency: q.currency, price: q.price, ttm, yield: q.price ? (ttm / q.price) * 100 : null,
+    perYear: full.length ? full[full.length - 1].count : 0, last: pays.length ? pays[pays.length - 1] : null,
+    cagr1: cagr(1), cagr3: cagr(3), cagr5: cagr(5), cagr10: cagr(10), streak, years, payments: pays.slice().reverse(), splits: ca.splits.slice().reverse(),
   };
 }
 
@@ -299,10 +333,16 @@ async function news({ query, topic } = {}) {
 function secUa() { return settings.contactEmail ? `${APP_UA} ${settings.contactEmail}` : APP_UA; }
 // Seed of large US filers so lookups work before the full SEC ticker list is available.
 const cikMap = require('./cik-seed.json');
-let fullListTried = 0;
-async function loadFullTickerList() {
-  if (Date.now() - fullListTried < 6 * 3600000) return;
+let fullListTried = 0, fullListLoading = null;
+// callers that arrive while the list is still downloading wait for the same download
+function loadFullTickerList() {
+  if (fullListLoading) return fullListLoading;
+  if (Date.now() - fullListTried < 6 * 3600000) return Promise.resolve();
   fullListTried = Date.now();
+  fullListLoading = fetchFullTickerList().finally(() => { fullListLoading = null; });
+  return fullListLoading;
+}
+async function fetchFullTickerList() {
   try {
     const j = await http('https://www.sec.gov/files/company_tickers.json', { ua: secUa(), type: 'json' });
     for (const k of Object.keys(j)) cikMap[String(j[k].ticker).toUpperCase()] = { cik: j[k].cik_str, name: j[k].title };
@@ -415,14 +455,62 @@ const ROWS = {
   ],
 };
 
+// the same rows for foreign filers that report under IFRS (taxonomy ifrs-full)
+const IFRS = {
+  'Revenue': ['Revenue', 'RevenueFromContractsWithCustomers'],
+  'Cost of Revenue': ['CostOfSales'],
+  'Gross Profit': ['GrossProfit'],
+  'R&D Expense': ['ResearchAndDevelopmentExpense'],
+  'SG&A Expense': ['SellingGeneralAndAdministrativeExpense'],
+  'Operating Income': ['ProfitLossFromOperatingActivities'],
+  'Interest Expense': ['FinanceCosts', 'InterestExpense'],
+  'Pretax Income': ['ProfitLossBeforeTax'],
+  'Income Tax': ['IncomeTaxExpenseContinuingOperations'],
+  'Net Income': ['ProfitLossAttributableToOwnersOfParent', 'ProfitLoss'],
+  'EPS Basic': ['BasicEarningsLossPerShare'],
+  'EPS Diluted': ['DilutedEarningsLossPerShare'],
+  'Diluted Shares': ['AdjustedWeightedAverageShares', 'WeightedAverageShares'],
+  'Dividends / Share': ['DividendsRecognisedAsDistributionsToOwnersPerShare', 'DividendsPaidOrdinarySharesPerShare'],
+  'Cash & Equivalents': ['CashAndCashEquivalents'],
+  'Short-Term Investments': ['OtherCurrentFinancialAssets', 'CurrentFinancialAssets'],
+  'Accounts Receivable': ['TradeAndOtherCurrentReceivables', 'CurrentTradeReceivables'],
+  'Inventory': ['Inventories'],
+  'Total Current Assets': ['CurrentAssets'],
+  'PP&E, Net': ['PropertyPlantAndEquipment'],
+  'Goodwill': ['Goodwill'],
+  'Total Assets': ['Assets'],
+  'Accounts Payable': ['TradeAndOtherCurrentPayables', 'TradeAndOtherCurrentPayablesToTradeSuppliers'],
+  'Total Current Liabilities': ['CurrentLiabilities'],
+  'Long-Term Debt': ['LongtermBorrowings', 'NoncurrentPortionOfNoncurrentBondsIssued', 'NoncurrentFinancialLiabilities'],
+  'Total Liabilities': ['Liabilities'],
+  'Shareholders Equity': ['EquityAttributableToOwnersOfParent', 'Equity'],
+  'Cash from Operations': ['CashFlowsFromUsedInOperatingActivities'],
+  'Capital Expenditure': ['PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities', 'PurchaseOfPropertyPlantAndEquipmentIntangibleAssetsOtherThanGoodwillInvestmentPropertyAndOtherNoncurrentAssets'],
+  'Depreciation & Amort.': ['DepreciationAndAmortisationExpense', 'AdjustmentsForDepreciationAndAmortisationExpense', 'DepreciationAmortisationAndImpairmentLossReversalOfImpairmentLossRecognisedInProfitOrLoss'],
+  'Stock-Based Comp.': ['AdjustmentsForSharebasedPayments', 'ExpenseFromSharebasedPaymentTransactionsWithEmployees'],
+  'Cash from Investing': ['CashFlowsFromUsedInInvestingActivities'],
+  'Cash from Financing': ['CashFlowsFromUsedInFinancingActivities'],
+  'Dividends Paid': ['DividendsPaidClassifiedAsFinancingActivities', 'DividendsPaid', 'DividendsPaidToEquityHoldersOfParentClassifiedAsFinancingActivities'],
+  'Share Repurchases': ['PaymentsToAcquireOrRedeemEntitysShares'],
+};
+
+// A figure filed before a stock split is in pre-split shares. factor = product of the splits that came after the filing.
+function splitFactor(splits, filed) {
+  let f = 1; if (!splits || !filed) return f;
+  for (const s of splits) if (s.date > filed) f *= s.ratio;
+  return f;
+}
+
 // collect {end -> {val, start, filed}} for one tag list; earlier tags take priority per period
-function collect(gaap, tags, unit, kind, periodic) {
+function collect(gaap, tags, unit, kind, periodic, splits) {
   const byEnd = new Map();
+  const perShare = /\/shares$/.test(unit), isShares = unit === 'shares';
   for (const tag of tags) {
     const f = gaap[tag]; if (!f || !f.units) continue;
-    const arr = f.units[unit] || f.units[Object.keys(f.units)[0]]; if (!arr) continue;
+    let arr = f.units[unit] || f.units[Object.keys(f.units)[0]]; if (!arr) continue;
+    if (splits && splits.length && (perShare || isShares)) arr = arr.map(e => { const k = splitFactor(splits, e.filed); return k === 1 ? e : Object.assign({}, e, { val: perShare ? e.val / k : e.val * k, adjusted: true }); });
     const mine = new Map();
-    const keep = e => { const cur = mine.get(e.end); if (!cur || e.filed > cur.filed) mine.set(e.end, { val: e.val, start: e.start, end: e.end, filed: e.filed, form: e.form }); };
+    const keep = e => { const cur = mine.get(e.end); if (!cur || e.filed > cur.filed) mine.set(e.end, { val: e.val, start: e.start, end: e.end, filed: e.filed, form: e.form, adjusted: e.adjusted }); };
     const longer = new Map(); // year-to-date and full-year facts, keyed start|end
     for (const e of arr) {
       if (kind === 'flow') {
@@ -439,7 +527,7 @@ function collect(gaap, tags, unit, kind, periodic) {
         if (mine.has(e.end)) continue;
         let prev = null;
         for (const o of longer.values()) { if (o.start !== e.start || o.end >= e.end) continue; const gap = (Date.parse(e.end) - Date.parse(o.end)) / DAY; if (gap > 75 && gap < 105) prev = o; }
-        if (prev) mine.set(e.end, { val: e.val - prev.val, start: prev.end, end: e.end, filed: e.filed, derived: true });
+        if (prev) mine.set(e.end, { val: e.val - prev.val, start: prev.end, end: e.end, filed: e.filed, derived: true, adjusted: e.adjusted || prev.adjusted });
       }
     }
     for (const [end, v] of mine) if (!byEnd.has(end)) byEnd.set(end, v);
@@ -447,15 +535,37 @@ function collect(gaap, tags, unit, kind, periodic) {
   return byEnd;
 }
 
-function buildStatements(factsJson, periodic) {
-  const gaap = (factsJson.facts && factsJson.facts['us-gaap']) || {};
-  if (!Object.keys(gaap).length) throw new Error('This filer does not report US-GAAP data to the SEC (foreign filers using IFRS are not covered)');
+// which taxonomy and currency a filer reports in
+function basisOf(factsJson) {
+  const all = factsJson.facts || {};
+  const usg = all['us-gaap'] || {}, ifr = all['ifrs-full'] || {};
+  const has = (g, tags) => tags.some(t => g[t] && g[t].units);
+  const ifrs = !has(usg, ['NetIncomeLoss', 'ProfitLoss', 'Assets']) && has(ifr, ['ProfitLoss', 'ProfitLossAttributableToOwnersOfParent', 'Assets']);
+  const gaap = ifrs ? ifr : usg;
+  if (!Object.keys(gaap).length) throw new Error('This filer has no financial data in SEC XBRL (it reports neither US-GAAP nor IFRS figures there)');
+  // reporting currency: the money unit with the most facts on the headline tags (a USD "convenience" column loses to the real one)
+  const count = {};
+  for (const t of ifrs ? ['Revenue', 'ProfitLoss', 'Assets', 'Equity'] : ['Revenues', 'NetIncomeLoss', 'Assets', 'StockholdersEquity', 'ProfitLoss']) {
+    const f = gaap[t]; if (!f || !f.units) continue;
+    for (const [u, arr] of Object.entries(f.units)) if (/^[A-Z]{3}$/.test(u)) count[u] = (count[u] || 0) + arr.length;
+  }
+  const currency = Object.keys(count).sort((a, b) => count[b] - count[a] || (a === 'USD' ? -1 : 1))[0] || 'USD';
+  return { gaap, ifrs, currency };
+}
+
+function buildStatements(factsJson, periodic, splits) {
+  const { gaap, ifrs, currency } = basisOf(factsJson);
+  if (ifrs) splits = null; // IFRS per-share figures are per ordinary share; the US listing is usually an ADR with its own splits
   const A = {}, Q = {};
   const allRows = [...ROWS.IS, ...ROWS.BS, ...ROWS.CF];
-  for (const [label, kind, tags, unit] of allRows) {
+  let adjusted = false;
+  for (const [label, kind, usTags, unit0] of allRows) {
     if (kind === 'derived') continue;
-    A[label] = collect(gaap, tags, unit || 'USD', kind, 'A');
-    Q[label] = collect(gaap, tags, unit || 'USD', kind, 'Q');
+    const tags = ifrs ? IFRS[label] || [] : usTags;
+    const unit = !unit0 ? currency : unit0 === 'USD/shares' ? currency + '/shares' : unit0;
+    A[label] = collect(gaap, tags, unit, kind, 'A', splits);
+    Q[label] = collect(gaap, tags, unit, kind, 'Q', splits);
+    if (unit !== currency) for (const m of [A[label], Q[label]]) for (const v of m.values()) if (v.adjusted) adjusted = true;
   }
   // period ends: driven by net income / revenue annual facts
   const annualEnds = [...new Set([...A['Net Income'].keys(), ...A['Revenue'].keys()])].sort();
@@ -465,7 +575,7 @@ function buildStatements(factsJson, periodic) {
   let periods;
   const get = {};
   if (periodic === 'A') {
-    periods = ends.slice(-10);
+    periods = ends.slice(-20);
     for (const [label, kind] of allRows) { if (kind !== 'derived') get[label] = end => { const v = A[label].get(end); return v ? v.val : null; }; }
   } else {
     // derive Q4 = FY - (Q1+Q2+Q3) for flow rows
@@ -481,7 +591,7 @@ function buildStatements(factsJson, periodic) {
     const qEnds = [...new Set([...Q['Net Income'].keys(), ...Q['Revenue'].keys()])].sort();
     const qe = [];
     for (const e of qEnds) { if (qe.length && Date.parse(e) - Date.parse(qe[qe.length - 1]) < 45 * DAY) qe[qe.length - 1] = e; else qe.push(e); }
-    periods = qe.slice(-12);
+    periods = qe.slice(-20);
     for (const [label, kind] of allRows) { if (kind !== 'derived') get[label] = end => { const v = Q[label].get(end); return v ? v.val : null; }; }
   }
   const table = key => ROWS[key].map(([label, kind]) => ({ label, values: periods.map(end => (kind === 'derived' ? null : get[label](end))) }));
@@ -492,13 +602,18 @@ function buildStatements(factsJson, periodic) {
   gp.forEach((v, i) => { if (v == null && rev[i] != null && cogs[i] != null) gp[i] = rev[i] - cogs[i]; });
   const cfo = row(CF, 'Cash from Operations'), capex = row(CF, 'Capital Expenditure'), fcf = row(CF, 'Free Cash Flow');
   fcf.forEach((_, i) => { if (cfo[i] != null) fcf[i] = cfo[i] - (capex[i] || 0); });
+  const RATIOS = ratioRows(IS, BS, CF, periodic === 'A' ? 1 : 4, periodic === 'A' ? 1 : 4);
+  return { entity: factsJson.entityName, periodic, periods, IS, BS, CF, RATIOS, currency, basis: ifrs ? 'IFRS' : 'US GAAP', splitAdjusted: adjusted };
+}
+
+function ratioRows(IS, BS, CF, ann, lag) {
+  const row = (t, l) => t.find(r => r.label === l).values;
+  const rev = row(IS, 'Revenue'), gp = row(IS, 'Gross Profit'), fcf = row(CF, 'Free Cash Flow');
   const ni = row(IS, 'Net Income'), op = row(IS, 'Operating Income'), eq = row(BS, 'Shareholders Equity'), ta = row(BS, 'Total Assets');
   const ca = row(BS, 'Total Current Assets'), cl = row(BS, 'Total Current Liabilities'), ltd = row(BS, 'Long-Term Debt'), eps = row(IS, 'EPS Diluted');
   const pct = (a, b) => (a != null && b ? (a / b) * 100 : null);
-  const ann = periodic === 'A' ? 1 : 4;
-  const lag = periodic === 'A' ? 1 : 4;
   const growth = arr => arr.map((v, i) => (i >= lag && v != null && arr[i - lag] ? (v / Math.abs(arr[i - lag]) - Math.sign(arr[i - lag])) * 100 : null));
-  const RATIOS = [
+  return [
     { label: 'Revenue Growth YoY %', values: growth(rev) },
     { label: 'EPS Growth YoY %', values: growth(eps) },
     { label: 'Gross Margin %', values: gp.map((v, i) => pct(v, rev[i])) },
@@ -510,19 +625,53 @@ function buildStatements(factsJson, periodic) {
     { label: 'Current Ratio', values: ca.map((v, i) => (v != null && cl[i] ? v / cl[i] : null)) },
     { label: 'LT Debt / Equity', values: ltd.map((v, i) => (v != null && eq[i] ? v / eq[i] : null)) },
   ];
-  return { entity: factsJson.entityName, periodic, periods, IS, BS, CF, RATIOS };
+}
+
+// Trailing twelve months from the quarterly statements: flows are the last four quarters added up, balance-sheet rows are the latest quarter.
+function ttmOf(q, back = 0) {
+  const n = q.periods.length - back; if (n < 4) return null;
+  const out = {};
+  for (const key of ['IS', 'BS', 'CF']) for (const r of q[key]) {
+    const kind = [...ROWS.IS, ...ROWS.BS, ...ROWS.CF].find(x => x[0] === r.label);
+    const v = r.values;
+    if (key === 'BS' || (kind && kind[3] === 'shares')) out[r.label] = v[n - 1];
+    else { const four = v.slice(n - 4, n); out[r.label] = four.every(x => x != null) ? four.reduce((a, b) => a + b, 0) : null; }
+  }
+  return { end: q.periods[n - 1], values: out };
+}
+
+async function splitsFor(symbol) {
+  try { return (await corporateActions(normTicker(symbol))).splits; } catch (e) { return []; }
 }
 
 async function financials(symbol, periodic = 'A') {
-  return buildStatements(await facts(symbol), periodic === 'Q' ? 'Q' : 'A');
+  const [f, splits] = await Promise.all([facts(symbol), splitsFor(symbol)]);
+  const st = buildStatements(f, periodic === 'Q' ? 'Q' : 'A', splits);
+  st.splits = st.splitAdjusted ? splits : [];
+  if (periodic === 'Q') { if (!st.periods.length) throw new Error(`${st.entity} files annual reports only with the SEC, so there are no quarterly figures. Use FA A.`); return st; }
+  // add a TTM column when quarters newer than the last fiscal year exist
+  let q = null; try { q = buildStatements(f, 'Q', splits); } catch (e) { /* annual only */ }
+  const t = q && ttmOf(q), prior = q && ttmOf(q, 4);
+  if (t && st.periods.length && t.end > st.periods[st.periods.length - 1]) {
+    st.periods.push(t.end); st.ttm = true;
+    for (const key of ['IS', 'BS', 'CF']) for (const r of st[key]) r.values.push(t.values[r.label] ?? null);
+    const one = v => ({ IS: st.IS.map(r => ({ label: r.label, values: [v[r.label] ?? null] })), BS: st.BS.map(r => ({ label: r.label, values: [v[r.label] ?? null] })), CF: st.CF.map(r => ({ label: r.label, values: [v[r.label] ?? null] })) });
+    const now = one(t.values); const rr = ratioRows(now.IS, now.BS, now.CF, 1, 1);
+    const g = (label) => { const a = t.values[label], b = prior && prior.values[label]; return a != null && b ? (a / Math.abs(b) - Math.sign(b)) * 100 : null; };
+    st.RATIOS.forEach((r, i) => r.values.push(r.label === 'Revenue Growth YoY %' ? g('Revenue') : r.label === 'EPS Growth YoY %' ? g('EPS Diluted') : rr[i].values[0]));
+  }
+  return st;
 }
 
 // headline numbers for the description page
 async function keyStats(symbol) {
-  const f = await facts(symbol);
-  const q = buildStatements(f, 'Q'), a = buildStatements(f, 'A');
+  const [f, splits] = await Promise.all([facts(symbol), splitsFor(symbol)]);
+  const a = buildStatements(f, 'A', splits);
+  let q = buildStatements(f, 'Q', splits);
+  if (!q.periods.length) q = a; // annual-only filers (most foreign ones): fall back to the last fiscal year
+  const annualOnly = q === a;
   const lastN = (t, label, n) => { const v = t.find(r => r.label === label).values.filter(x => x != null); return v.slice(-n); };
-  const sum4 = label => { const v = q.IS.concat(q.CF).find(r => r.label === label).values; const tail = v.slice(-4); return tail.length === 4 && tail.every(x => x != null) ? tail.reduce((x, y) => x + y, 0) : null; };
+  const sum4 = label => { if (annualOnly) return null; const v = q.IS.concat(q.CF).find(r => r.label === label).values; const tail = v.slice(-4); return tail.length === 4 && tail.every(x => x != null) ? tail.reduce((x, y) => x + y, 0) : null; };
   const lastA = (t, label) => { const v = lastN(t, label, 1); return v.length ? v[0] : null; };
   const dei = (f.facts && f.facts.dei) || {};
   let shares = null;
@@ -532,11 +681,12 @@ async function keyStats(symbol) {
     // some filers report one fact per share class with the same end date: add them up
     const lastEnd = so.reduce((m, e) => (e.end > m ? e.end : m), '');
     const lastFiled = so.filter(e => e.end === lastEnd).reduce((m, e) => (e.filed > m ? e.filed : m), '');
-    shares = so.filter(e => e.end === lastEnd && e.filed === lastFiled).reduce((s, e) => s + e.val, 0);
+    shares = so.filter(e => e.end === lastEnd && e.filed === lastFiled).reduce((s, e) => s + e.val, 0) * (a.basis === 'IFRS' ? 1 : splitFactor(splits, lastFiled));
   }
   // weighted diluted count is the safer figure when the cover-page number looks off (multi-class filers)
   if (dil && (!shares || shares < dil * 0.6 || shares > dil * 1.6)) shares = dil;
   return {
+    currency: a.currency, basis: a.basis, annualOnly, splitAdjusted: a.splitAdjusted || q.splitAdjusted,
     fiscalPeriod: a.periods[a.periods.length - 1], lastQuarter: q.periods[q.periods.length - 1], shares,
     revenueTTM: sum4('Revenue') ?? lastA(a.IS, 'Revenue'), netIncomeTTM: sum4('Net Income') ?? lastA(a.IS, 'Net Income'),
     epsTTM: sum4('EPS Diluted') ?? lastA(a.IS, 'EPS Diluted'), fcfTTM: sum4('Free Cash Flow') ?? lastA(a.CF, 'Free Cash Flow'),
@@ -564,6 +714,6 @@ async function search(text) {
 
 module.exports = {
   init, getSettings, setSetting, RANGES: Object.keys(RANGES),
-  chart, quote, quotes, spark, performance, fred, yieldCurve, eco, news, profile, filings, financials, keyStats, search,
-  _internal: { buildStatements, parseRss, transform, cikMap },
+  chart, quote, quotes, spark, performance, dividends, fred, yieldCurve, eco, news, profile, filings, financials, keyStats, search,
+  _internal: { buildStatements, parseRss, transform, cikMap, splitFactor, ttmOf },
 };

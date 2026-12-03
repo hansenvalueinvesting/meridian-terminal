@@ -49,7 +49,8 @@ Run these in the `meridian-terminal` folder.
 | `AAPL` | Description: price, valuation, returns, company details |
 | `AAPL GP 5Y` | Price chart (1D 5D 1M 3M 6M YTD 1Y 5Y MAX; `CANDLE`, `LINE`, `MA`) |
 | `GIP`, `HP` | Intraday chart, historical price table |
-| `FA` | Financial statements and ratios, annual or quarterly |
+| `FA` | Financial statements and ratios: up to 20 years, a trailing-twelve-month column, quarterly view |
+| `DVD` | Dividend history: payments, yearly totals, growth, payout, splits |
 | `CF`, `CN` | SEC filings, company news |
 | `WEI`, `FXC`, `GLCO` | World indices, currencies with cross rates, commodities |
 | `W`, `W + NVDA`, `W - NVDA` | Watchlist |
@@ -71,7 +72,7 @@ Turn it off with `SET STATS OFF` inside the app, by starting with `npm start -- 
 ## Data sources and limits
 
 - Prices: Yahoo Finance chart feed. Delayed and unofficial; it can change or stop without notice.
-- Fundamentals and filings: SEC EDGAR. US filers reporting under US GAAP only; figures are as reported and not split-adjusted.
+- Fundamentals and filings: SEC EDGAR. Covers US GAAP filers and foreign filers that report under IFRS (shown in their own currency, per ordinary share, annual only). Per-share figures of US GAAP filers are adjusted for later stock splits; everything else is as reported.
 - Macro and rates: FRED.
 - News: Google News RSS.
 

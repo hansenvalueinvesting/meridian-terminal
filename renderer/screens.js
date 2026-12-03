@@ -16,7 +16,7 @@
     async run(p, ctx) {
       const s = ctx.sec.symbol;
       const [q, perf, ch] = await Promise.all([T.call('quote', s), T.call('performance', s).catch(() => ({})), T.call('chart', s, '1Y').catch(() => null)]);
-      let prof = null, ks = null, note = null;
+      let prof = null, ks = null, note = null, note2 = null;
       if (ctx.sec.kind === 'equity') {
         [prof, ks] = await Promise.all([
           T.call('profile', s).catch(e => { note = e.message; return null; }),
@@ -26,7 +26,7 @@
       if (!ctx.ok()) return;
       p.setOptions([
         { label: 'GP Chart', run: () => p.exec('GP') }, { label: 'GIP Intraday', run: () => p.exec('GIP') }, { label: 'HP Prices', run: () => p.exec('HP') },
-        ...(ctx.sec.kind === 'equity' ? [{ label: 'FA Financials', run: () => p.exec('FA') }, { label: 'CF Filings', run: () => p.exec('CF') }] : []),
+        ...(ctx.sec.kind === 'equity' ? [{ label: 'FA Financials', run: () => p.exec('FA') }, { label: 'DVD Dividends', run: () => p.exec('DVD') }, { label: 'CF Filings', run: () => p.exec('CF') }] : []),
         { label: 'CN News', run: () => p.exec('CN') },
       ]);
       const pos52 = q.high52 > q.low52 ? Math.max(0, Math.min(100, (q.price - q.low52) / (q.high52 - q.low52) * 100)) : 50;
@@ -49,7 +49,10 @@
       const left = [box('Price · 1 Year', q.currency, chartHost), box('Total Price Return', null, ret)];
       const right = [box('Trading', null, trading)];
 
-      if (ks) {
+      // Price ratios only make sense when the statements are in the quote's currency and per listed share (not a foreign filer's ordinary shares behind an ADR).
+      const comparable = ks && ks.basis !== 'IFRS' && (!q.currency || ks.currency === q.currency);
+      if (ks && !comparable) note2 = `Valuation ratios are not shown: ${prof && prof.name || q.name} reports in ${ks.currency}${ks.basis === 'IFRS' ? ' under IFRS, per ordinary share' : ''}, while this listing trades in ${q.currency}${ks.basis === 'IFRS' ? ' (usually as an ADR)' : ''}.`;
+      if (ks && comparable) {
         const mcap = ks.shares > 1e6 && q.price ? ks.shares * q.price : null;
         const ev = mcap != null ? mcap + (ks.debt || 0) - (ks.cash || 0) - (ks.stInv || 0) : null;
         const ratio = (a, b, dec = 1) => (a != null && b ? (b > 0 ? F.num(a / b, dec) + 'x' : 'n.m.') : '--');
@@ -59,13 +62,15 @@
           ['FCF Yield', mcap && ks.fcfTTM != null ? F.num(ks.fcfTTM / mcap * 100, 1) + '%' : '--'], ['Dividend Yield', perf.divTTM && q.price ? F.num(perf.divTTM / q.price * 100, 2) + '%' : '0.00%'],
           ['EPS (diluted)', F.num(ks.epsTTM)], ['Shares Out (diluted)', F.big(ks.shares)],
         ])));
-        right.push(box('Profitability', `FY ending ${F.isoDate(ks.fiscalPeriod)}`, kv([
+      }
+      if (ks) {
+        right.push(box('Profitability', `${ks.annualOnly ? 'FY' : 'TTM · FY'} ending ${F.isoDate(ks.fiscalPeriod)} · ${ks.currency}`, kv([
           ['Revenue', F.big(ks.revenueTTM)], ['Net Income', F.big(ks.netIncomeTTM)], ['Free Cash Flow', F.big(ks.fcfTTM)],
           ['Gross Margin', ks.grossMargin != null ? F.num(ks.grossMargin, 1) + '%' : '--'], ['Operating Margin', ks.opMargin != null ? F.num(ks.opMargin, 1) + '%' : '--'], ['Net Margin', ks.netMargin != null ? F.num(ks.netMargin, 1) + '%' : '--'],
           ['Return on Equity', ks.roe != null ? F.num(ks.roe, 1) + '%' : '--'], ['Revenue Growth (FY)', chg(ks.revGrowth, F.pct(ks.revGrowth, 1))], ['EPS Growth (FY)', chg(ks.epsGrowth, F.pct(ks.epsGrowth, 1))],
         ])));
         const a = ks.annual;
-        left.push(box('Annual Results', 'USD millions, EPS in USD', el('table', null,
+        left.push(box('Annual Results', `${ks.currency} millions, EPS in ${ks.currency}${ks.splitAdjusted ? ' · split-adjusted' : ''}`, el('table', null,
           el('tr', null, el('th', { class: 'l', text: 'Fiscal year end' }), a.periods.map(x => el('th', { text: F.isoDate(x) }))),
           el('tr', null, el('td', { class: 'lab', text: 'Revenue' }), a.revenue.map(v => el('td', { text: v == null ? '--' : F.num(v / 1e6, 0) }))),
           el('tr', null, el('td', { class: 'lab', text: 'Net Income' }), a.netIncome.map(v => el('td', null, v == null ? '--' : span(v < 0 ? 'down' : 'w', F.num(v / 1e6, 0))))),
@@ -81,6 +86,7 @@
       }
       const kids = [head, el('div', { class: 'cols c2' }, el('div', { class: 'cols' }, left), el('div', { class: 'cols', style: 'align-content:start' }, right))];
       if (note) kids.push(el('div', { class: 'note', text: 'Fundamentals not shown: ' + note }));
+      if (note2) kids.push(el('div', { class: 'note', text: note2 }));
       p.setBody(kids);
       if (ch) p.chart(chartHost, { mode: 'line', bars: ch.bars, gmtoffset: ch.gmtoffset, lineColor: C.amber });
       p.message(`${ctx.sec.display} loaded`);
@@ -174,22 +180,60 @@
       const rowsData = d[tab].filter(r => r.values.some(v => v != null));
       const kind = r => (tab === 'RATIOS' ? 'ratio' : /EPS|\/ Share/.test(r.label) ? 'ps' : 'mm');
       const fmt = (r, v) => (v == null ? '--' : kind(r) === 'mm' ? F.num(v / 1e6, 0) : F.num(v, kind(r) === 'ratio' && Math.abs(v) >= 100 ? 0 : 2));
-      const headLab = e => (per === 'A' ? 'FY ' + e.slice(0, 4) : `${['Mar', 'Jun', 'Sep', 'Dec'][Math.min(3, Math.floor((+e.slice(5, 7) - 1) / 3))]} ${e.slice(2, 4)}`);
+      const lastTtm = d.ttm ? d.periods.length - 1 : -1;
+      const headLab = (e, i) => (i === lastTtm ? 'TTM' : per === 'A' ? 'FY ' + e.slice(0, 4) : `${['Mar', 'Jun', 'Sep', 'Dec'][Math.min(3, Math.floor((+e.slice(5, 7) - 1) / 3))]} ${e.slice(2, 4)}`);
       const canvas = el('canvas', { style: 'width:100%;height:150px;display:block' }); const chartTitle = span('', '');
       let sel = 0; const trs = [];
       const pick = k => {
-        sel = k; trs.forEach((tr, i) => tr.classList.toggle('sel', i === k)); const r = rowsData[k]; chartTitle.textContent = r.label + (kind(r) === 'mm' ? ' (USD millions)' : '');
+        sel = k; trs.forEach((tr, i) => tr.classList.toggle('sel', i === k)); const r = rowsData[k]; chartTitle.textContent = r.label + (kind(r) === 'mm' ? ` (${d.currency} millions)` : '');
         Charts.bars(canvas, d.periods.map(headLab), r.values.map(v => (v == null ? null : kind(r) === 'mm' ? v / 1e6 : v)), { fmt: v => (kind(r) === 'mm' ? F.big(v * 1e6, 0) : F.num(v, 1)) });
       };
       rowsData.forEach((r, k) => trs.push(el('tr', { class: 'click', onclick: () => pick(k) }, el('td', { class: 'lab', text: r.label }),
         r.values.map(v => el('td', null, v == null ? span('g', '--') : span(v < 0 ? 'down' : 'w', fmt(r, v)))))));
-      const table = el('table', null, el('tr', null, el('th', { class: 'l', text: `${d.entity} · ${tab === 'RATIOS' ? 'ratios' : 'USD millions except per share'}` }), d.periods.map(e => el('th', { title: e, text: headLab(e) }))),
+      const table = el('table', { class: 'fa' }, el('tr', null, el('th', { class: 'l', title: d.entity, text: tab === 'RATIOS' ? 'Ratios' : d.currency + ' millions' }), d.periods.map((e, i) => el('th', { title: e, class: i === lastTtm ? 'y' : '', text: headLab(e, i) }))),
         el('tr', null, el('td', { class: 'lab g', text: 'Period end' }), d.periods.map(e => el('td', { class: 'g', text: F.isoDate(e) }))), trs);
-      p.setBody([el('div', { style: 'flex:1;overflow:auto;min-height:0' }, table), el('div', { class: 'box', style: 'flex:none;margin-top:6px' }, el('h4', null, chartTitle, span('g', 'click a row to chart it')), canvas)], true);
+      const scroller = el('div', { style: 'flex:1;overflow:auto;min-height:0' }, table);
+      p.setBody([scroller, el('div', { class: 'box', style: 'flex:none;margin-top:6px' }, el('h4', null, chartTitle, span('g', 'click a row to chart it')), canvas)], true);
       if (!rowsData.length) throw new Error('No statement data found for this filer');
-      requestAnimationFrame(() => pick(0));
+      requestAnimationFrame(() => { pick(0); scroller.scrollLeft = scroller.scrollWidth; });
       const ro = new ResizeObserver(() => pick(sel)); ro.observe(canvas); p.onCleanup(() => ro.disconnect());
-      p.message('Source: SEC EDGAR XBRL company facts (as reported; Q4 derived from the annual figure)');
+      const adj = d.splitAdjusted && d.splits.length ? ` · per-share rows adjusted for splits (${d.splits.slice(-3).map(x => x.text + ' ' + x.date.slice(0, 4)).join(', ')})` : '';
+      p.message(`Source: SEC EDGAR XBRL company facts · ${d.basis}, ${d.currency}${per === 'Q' ? ' · Q4 derived from the annual figure' : d.ttm ? ' · TTM = last four quarters' : ''}${adj}${d.basis === 'IFRS' ? ' · per ordinary share, not per ADR' : ''}`);
+    },
+  });
+
+  // ================= security: DVD =================
+  register({
+    code: 'DVD', title: 'Dividend History', group: 'Security', sec: true, example: 'KO DVD', alias: ['DIV'],
+    async run(p, ctx) {
+      const d = await T.call('dividends', ctx.sec.symbol);
+      let ks = null; if (ctx.sec.kind === 'equity') ks = await T.call('keyStats', ctx.sec.symbol).catch(() => null);
+      if (!ctx.ok()) return;
+      if (!d.payments.length) { p.setBody(el('div', { class: 'note', text: `${d.name} has no dividend payments in the price feed.` + (d.splits.length ? ` Splits: ${d.splits.map(x => x.text + ' on ' + F.isoDate(x.date)).join(', ')}.` : '') })); return; }
+      const g = v => chg(v, F.pct(v, 1));
+      const sameMoney = ks && ks.basis !== 'IFRS' && ks.currency === d.currency;
+      const payout = sameMoney && ks.epsTTM > 0 ? d.ttm / ks.epsTTM * 100 : null;
+      const fcfps = sameMoney && ks.fcfTTM != null && ks.shares ? ks.fcfTTM / ks.shares : null;
+      const summary = box('Dividend Summary', d.currency, kv([
+        ['Paid, last 12 months', F.num(d.ttm, 4)], ['Yield on last price', d.yield != null ? F.num(d.yield, 2) + '%' : '--'], ['Latest payment', d.last ? `${F.num(d.last.amount, 4)} · ex-date ${F.isoDate(d.last.date)}` : '--'],
+        ['Payments per year', d.perYear || '--'], ['Years of consecutive increases', String(d.streak)],
+        payout != null ? ['Payout, % of EPS (TTM)', F.num(payout, 0) + '%'] : null, fcfps > 0 ? ['Payout, % of free cash flow', F.num(d.ttm / fcfps * 100, 0) + '%'] : null,
+      ]));
+      const growth = box('Growth per year', 'full calendar years', kv([['1 year', g(d.cagr1)], ['3 years', g(d.cagr3)], ['5 years', g(d.cagr5)], ['10 years', g(d.cagr10)]]));
+      const yrs = d.years.slice(-25);
+      const canvas = el('canvas', { style: 'width:100%;height:170px;display:block' });
+      const draw = () => Charts.bars(canvas, yrs.map(y => String(y.year).slice(2) + (y.partial ? '*' : '')), yrs.map(y => y.total), { fmt: v => F.num(v, 2) });
+      const yearTable = el('table', null, el('tr', null, el('th', { class: 'l', text: 'Year' }), ['Per share', 'Growth', 'Payments'].map(h => el('th', { text: h }))),
+        d.years.slice().reverse().map(y => el('tr', null, el('td', { class: 'l', text: y.year + (y.partial ? ' (so far)' : '') }), el('td', { class: 'y', text: F.num(y.total, 4) }), el('td', null, y.growth == null ? span('g', '--') : g(y.growth)), el('td', { text: y.count }))));
+      const payTable = el('table', null, el('tr', null, el('th', { class: 'l', text: 'Ex-date' }), el('th', { text: 'Amount' })),
+        d.payments.slice(0, 60).map(x => el('tr', null, el('td', { class: 'l', text: F.isoDate(x.date) }), el('td', { class: 'y', text: F.num(x.amount, 4) }))));
+      const splitBox = d.splits.length ? box('Stock Splits', null, el('table', null, d.splits.map(x => el('tr', null, el('td', { class: 'l', text: F.isoDate(x.date) }), el('td', { class: 'y', text: x.text }))))) : null;
+      p.setBody(el('div', { class: 'cols c2' },
+        el('div', { class: 'cols' }, box('Dividends per share by year', '* = year not finished', canvas), box('By Year', null, yearTable)),
+        el('div', { class: 'cols', style: 'align-content:start' }, summary, growth, box('Payments', 'latest 60', payTable), splitBox)));
+      requestAnimationFrame(draw);
+      const ro = new ResizeObserver(draw); ro.observe(canvas); p.onCleanup(() => ro.disconnect());
+      p.message('Source: Yahoo Finance price feed. Amounts are adjusted for later splits; dates are ex-dividend dates.');
     },
   });
 
