@@ -1,10 +1,34 @@
 {
   "name": "meridian-terminal",
   "productName": "Meridian",
-  "version": "0.10.1",
-  "description": "Personal market terminal",
+  "version": "0.11.0",
+  "description": "Meridian Terminal: a keyboard-driven market terminal for personal use. Free public data, runs on your own Mac.",
+  "keywords": [
+    "market",
+    "terminal",
+    "stocks",
+    "finance",
+    "sec",
+    "edgar",
+    "electron"
+  ],
+  "homepage": "https://hansenvalueinvesting.github.io/meridian-terminal/",
   "main": "main.js",
-  "private": true,
+  "bin": {
+    "meridian": "bin/meridian.js"
+  },
+  "files": [
+    "bin",
+    "renderer",
+    "main.js",
+    "preload.js",
+    "data.js",
+    "stats.js",
+    "updater.js",
+    "server.js",
+    "cik-seed.json",
+    "scripts/update.mjs"
+  ],
   "scripts": {
     "start": "electron .",
     "test": "node test/data-check.js",
@@ -12,15 +36,17 @@
     "update": "node scripts/update.mjs"
   },
   "devDependencies": {
-    "@electron/packager": "^20.3.1",
-    "electron": "^45.5.0"
+    "@electron/packager": "^20.3.1"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/hansenvalueinvesting/meridian-terminal.git"
+    "url": "git+https://github.com/hansenvalueinvesting/meridian-terminal.git"
   },
   "engines": {
     "node": ">=20"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "electron": "^45.5.0"
+  }
 }

@@ -735,7 +735,7 @@
     code: 'UPDATE', title: 'Software Update', group: 'System', alias: ['UPD'], example: 'UPDATE',
     async run(p, ctx) {
       const u = await T.call('updateInfo', true); if (!ctx.ok()) return;
-      if (u.web) { p.setBody(el('div', { class: 'note', text: `Web version ${u.current}. It is updated on the computer that serves it: npm run update in its folder, then restart the service.` })); return; }
+      if (u.web) { p.setBody(el('div', { class: 'note', text: `Web version ${u.current}. It is updated on the computer that serves it: ${u.how || 'npm run update in its folder'}, then restart the service.` })); return; }
       const status = el('div', { class: 'note' });
       if (u.error) status.textContent = u.error;
       else if (!u.newer) status.textContent = 'You have the newest version.';

@@ -227,7 +227,7 @@
     const checkUpdate = async () => {
       try {
         const u = await T.call('updateInfo'); const left = document.getElementById('status-left');
-        if (u && u.newer && !left.querySelector('.upd')) left.prepend(el('span', { class: 'upd', title: 'Open the update screen', onclick: () => panels[active].exec('UPDATE'), text: `VERSION ${u.latest} AVAILABLE — npm run update` }), ' ');
+        if (u && u.newer && !left.querySelector('.upd')) left.prepend(el('span', { class: 'upd', title: 'Open the update screen', onclick: () => panels[active].exec('UPDATE'), text: `VERSION ${u.latest} AVAILABLE — ${u.cmd || 'npm run update'}` }), ' ');
       } catch (e) { /* the check is optional */ }
     };
     setTimeout(checkUpdate, 4000); setInterval(checkUpdate, 6 * 3600000);

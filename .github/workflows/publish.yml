@@ -1,0 +1,56 @@
+# Publish Meridian Terminal to npm whenever a push to main carries a version
+# that npm does not have yet. A push without a version bump publishes nothing.
+name: Publish to npm
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # lets npm trust this workflow without a stored key
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Is this version new?
+        id: check
+        run: |
+          name=$(node -p "require('./package.json').name")
+          version=$(node -p "require('./package.json').version")
+          if npm view "$name@$version" version >/dev/null 2>&1; then
+            echo "$name $version is already on npm. Nothing to publish."
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Publishing $name $version."
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check the package
+        if: steps.check.outputs.new == 'true'
+        # No install needed: the command and the server use nothing but Node.
+        # The data feeds are not tested here; they are live services.
+        run: |
+          for f in main.js preload.js data.js stats.js updater.js server.js bin/meridian.js; do node --check "$f"; done
+          test "$(node bin/meridian.js --version)" = "$(node -p "require('./package.json').version")"
+          npm pack --dry-run
+
+      - name: Publish
+        if: steps.check.outputs.new == 'true'
+        run: npm publish --provenance --access public --ignore-scripts
+        env:
+          # Only needed until npm is set to trust this workflow (trusted publishing).
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

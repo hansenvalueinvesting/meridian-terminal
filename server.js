@@ -50,7 +50,7 @@ const server = http.createServer(async (req, res) => {
         const { name, args } = JSON.parse(body);
         if (name === 'countCommand') { stats.count(); out = { value: true }; }
         else if (name === 'statsInfo') { out = { value: { enabled: stats.enabled, waiting: stats.pending, total: stats.total } }; }
-        else if (name === 'updateInfo') { out = { value: { web: true, current: require('./package.json').version } }; }
+        else if (name === 'updateInfo') { const inst = require('./updater.js').install(); out = { value: { web: true, current: require('./package.json').version, how: inst.kind === 'npm' ? `${inst.cmd} ${inst.where}` : 'npm run update in its folder' } }; }
         else { if (!API.includes(name)) throw new Error('Unknown call ' + name);
         out = { value: await data[name](...(Array.isArray(args) ? args : [])) }; }
       } catch (e) { out = { __error: e.message || String(e) }; }

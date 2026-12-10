@@ -38,8 +38,9 @@ const repoUrl = () => {
 
 if (!fs.existsSync(path.join(root, ".git"))) {
   stop(
-    "This copy of Meridian Terminal was not installed with git, so it cannot update itself.\n" +
-      "Download the latest version instead. Your settings and watchlist are kept in a separate folder and will still be there.",
+    "This copy of Meridian Terminal was installed from npm, so it is updated with npm:\n\n" +
+      "  npm install -g meridian-terminal@latest\n\n" +
+      "Your settings and watchlist are kept in a separate folder and will still be there.",
   );
 }
 

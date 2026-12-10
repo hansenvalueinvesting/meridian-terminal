@@ -3,3 +3,4 @@ dist/
 server.log
 *.update-tmp/
 .DS_Store
+*.plist.disabled

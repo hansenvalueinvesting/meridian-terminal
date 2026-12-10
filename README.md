@@ -14,32 +14,27 @@ You need a Mac and [Node.js](https://nodejs.org) 20 or newer. Everything runs on
 
 **Get Meridian Terminal**
 
-    git clone https://github.com/hansenvalueinvesting/meridian-terminal.git
-    cd meridian-terminal
-    npm install
+    npm install -g meridian-terminal
 
 **Start it**
 
-    npm start
+    meridian
 
 **Update later**
 
-    npm run update
+    meridian update
 
 Your settings and watchlist are kept in a separate folder and are never touched. Meridian Terminal checks for a newer version when it starts and tells you in the status bar; `UPDATE` inside the app shows the two version numbers.
 
 ### Command list
 
-Run these in the `meridian-terminal` folder.
-
 | Command | What it does |
 |---|---|
-| `npm install` | Install Meridian Terminal, once, after downloading it |
-| `npm start` | Start Meridian Terminal |
-| `npm run update` | Update to the latest version. Quit and start Meridian Terminal again afterwards |
-| `npm run package` | Build a double-clickable `Meridian.app` in `dist/` |
-| `node server.js 7780` | Serve Meridian Terminal to browsers instead (phones, other computers) |
-| `npm test` | Check every data feed |
+| `npm install -g meridian-terminal` | Install Meridian Terminal, once |
+| `meridian` | Start Meridian Terminal |
+| `meridian update` | Update to the latest version. Quit and start Meridian Terminal again afterwards |
+| `meridian serve 7780` | Serve Meridian Terminal to browsers instead (phones, other computers) |
+| `meridian --version` | Show the version number |
 
 ## Functions
 
@@ -91,9 +86,17 @@ Settings and cached filings are kept in `~/Library/Application Support/Meridian`
 
 ### Web mode (phones, other computers)
 
-    node server.js 7780
+    meridian serve 7780
 
 serves the same terminal to browsers, with a phone layout. The first start writes an access key to `~/Library/Application Support/Meridian/server-key`; open `http://<host>:7780/?k=<key>` once per device. Keep it on a private network.
+
+### From source
+
+    git clone https://github.com/hansenvalueinvesting/meridian-terminal.git
+    cd meridian-terminal
+    npm install
+
+Then, in that folder: `npm start` starts it, `npm run update` updates it, `node server.js 7780` serves it to browsers, `npm run package` builds a double-clickable `Meridian.app` in `dist/`, and `npm test` checks every data feed.
 
 ## Licence
 
