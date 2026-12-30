@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const data = require('./data.js');
 
 const PORT = +(process.argv[2] || process.env.MERIDIAN_PORT || 7780);
+const IN_APP = process.argv.includes('--in-app'); // started by the Mac app: this computer only
 const DIR = process.env.MERIDIAN_DATA || path.join(os.homedir(), 'Library', 'Application Support', 'Meridian');
 fs.mkdirSync(DIR, { recursive: true });
 data.init(DIR);
@@ -50,7 +51,7 @@ const server = http.createServer(async (req, res) => {
         const { name, args } = JSON.parse(body);
         if (name === 'countCommand') { stats.count(); out = { value: true }; }
         else if (name === 'statsInfo') { out = { value: { enabled: stats.enabled, waiting: stats.pending, total: stats.total } }; }
-        else if (name === 'updateInfo') { const inst = require('./updater.js').install(); out = { value: { web: true, current: require('./package.json').version, how: inst.kind === 'npm' ? `${inst.cmd} ${inst.where}` : 'npm run update in its folder' } }; }
+        else if (name === 'updateInfo') out = { value: { web: true, current: require('./package.json').version } };
         else { if (!API.includes(name)) throw new Error('Unknown call ' + name);
         out = { value: await data[name](...(Array.isArray(args) ? args : [])) }; }
       } catch (e) { out = { __error: e.message || String(e) }; }
@@ -63,4 +64,6 @@ const server = http.createServer(async (req, res) => {
     fs.readFile(file, (err, buf) => (err ? send(res, 404, 'Not found') : send(res, 200, buf, { 'Content-Type': TYPES[path.extname(file)], 'Cache-Control': 'no-cache' })));
   } catch (e) { send(res, 500, 'Server error'); }
 });
-server.listen(PORT, '0.0.0.0', () => console.log(`Meridian Terminal server on port ${PORT}; data in ${DIR}`));
+server.listen(PORT, IN_APP ? '127.0.0.1' : '0.0.0.0', () => console.log(`Meridian Terminal server on port ${server.address().port}; data in ${DIR}`));
+// The app holds standard input open; when it closes, the app has gone.
+if (IN_APP) process.stdin.resume().on('end', () => { Promise.race([stats.stop(), new Promise(r => setTimeout(r, 2500))]).finally(() => process.exit(0)); });

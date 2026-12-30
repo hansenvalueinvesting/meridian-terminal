@@ -735,12 +735,13 @@
     code: 'UPDATE', title: 'Software Update', group: 'System', alias: ['UPD'], example: 'UPDATE',
     async run(p, ctx) {
       const u = await T.call('updateInfo', true); if (!ctx.ok()) return;
-      if (u.web) { p.setBody(el('div', { class: 'note', text: `Web version ${u.current}. It is updated on the computer that serves it: ${u.how || 'npm run update in its folder'}, then restart the service.` })); return; }
+      if (u.web) { p.setBody(el('div', { class: 'note', text: `Web version ${u.current}. It is updated on the computer that serves it: git pull in its folder, then restart the service.` })); return; }
       const status = el('div', { class: 'note' });
       if (u.error) status.textContent = u.error;
       else if (!u.newer) status.textContent = 'You have the newest version.';
-      else { status.style.color = '#f2f2f2'; status.textContent = `Version ${u.latest} is available. ${u.how}`; }
-      p.setOptions([{ label: 'See what changed', run: () => T.open(u.page) }]);
+      else { status.style.color = '#f2f2f2'; status.textContent = `Version ${u.latest} is available.`; }
+      const install = () => { status.textContent = `Downloading version ${u.latest}. Meridian Terminal restarts when it is ready.`; T.installUpdate().catch(e => { status.textContent = String(e); }); };
+      p.setOptions([...(u.newer ? [{ label: 'Update and restart', run: install }] : []), { label: 'See what changed', run: () => T.open('https://github.com/hansenvalueinvesting/meridian-terminal/releases') }]);
       p.setBody([box('Meridian Terminal', null, kv([['Installed version', u.current], ['Newest version', u.latest || span('g', 'unknown')]])), status,
         el('div', { class: 'note', text: 'Updating changes only the program. Your settings and watchlist are kept in a separate folder and are not touched.' })]);
     },

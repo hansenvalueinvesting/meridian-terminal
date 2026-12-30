@@ -10,31 +10,12 @@ It uses free public data only, so quotes are delayed unless you add your own fre
 
 ## Install
 
-You need a Mac and [Node.js](https://nodejs.org) 20 or newer. Everything runs on your own machine.
+You need a Mac with Apple silicon and macOS 13.5 or newer. Everything runs on your own machine.
 
-**Get Meridian Terminal**
+1. [Download Meridian Terminal](https://github.com/hansenvalueinvesting/meridian-terminal/releases/latest/download/Meridian.dmg), open the download and drag Meridian Terminal onto Applications.
+2. Open it. The first time, your Mac says it could not check the app: choose Done, open System Settings, then Privacy & Security, and choose Open Anyway beside Meridian Terminal.
 
-    npm install -g meridian-terminal
-
-**Start it**
-
-    meridian
-
-**Update later**
-
-    meridian update
-
-Your settings and watchlist are kept in a separate folder and are never touched. Meridian Terminal checks for a newer version when it starts and tells you in the status bar; `UPDATE` inside the app shows the two version numbers.
-
-### Command list
-
-| Command | What it does |
-|---|---|
-| `npm install -g meridian-terminal` | Install Meridian Terminal, once |
-| `meridian` | Start Meridian Terminal |
-| `meridian update` | Update to the latest version. Quit and start Meridian Terminal again afterwards |
-| `meridian serve 7780` | Serve Meridian Terminal to browsers instead (phones, other computers) |
-| `meridian --version` | Show the version number |
+Meridian Terminal checks for a newer version when it starts and says so in the status bar. To update, type `UPDATE` and choose Update and restart. Your settings and watchlist are kept in a separate folder and are never touched.
 
 ## Functions
 
@@ -84,19 +65,22 @@ Settings and cached filings are kept in `~/Library/Application Support/Meridian`
 
 ## More
 
-### Web mode (phones, other computers)
-
-    meridian serve 7780
-
-serves the same terminal to browsers, with a phone layout. The first start writes an access key to `~/Library/Application Support/Meridian/server-key`; open `http://<host>:7780/?k=<key>` once per device. Keep it on a private network.
-
 ### From source
+
+You need [Node.js](https://nodejs.org) 20 or newer.
 
     git clone https://github.com/hansenvalueinvesting/meridian-terminal.git
     cd meridian-terminal
-    npm install
 
-Then, in that folder: `npm start` starts it, `npm run update` updates it, `node server.js 7780` serves it to browsers, `npm run package` builds a double-clickable `Meridian.app` in `dist/`, and `npm test` checks every data feed.
+There is nothing to install. `npm test` checks the server and every data feed, and `npm run app` builds the Mac app in `app/release` (needs Rust and a signing key).
+
+### Web mode (phones, other computers)
+
+In that folder,
+
+    node server.js 7780
+
+serves the same terminal to browsers, with a phone layout. The first start writes an access key to `~/Library/Application Support/Meridian/server-key`; open `http://<host>:7780/?k=<key>` once per device. Keep it on a private network.
 
 ## Licence
 

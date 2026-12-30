@@ -1,0 +1,69 @@
+# Release the Mac app whenever a push to main carries a version that has not
+# been released yet. A push without a version bump releases nothing, and
+# neither does one made before the MERIDIAN_UPDATE_KEY secret is set.
+name: Release the app
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write # to make the release
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      new: ${{ steps.check.outputs.new }}
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Is this version new?
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPDATE_KEY: ${{ secrets.MERIDIAN_UPDATE_KEY }}
+        run: |
+          version=$(jq -r .version package.json)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$version" >/dev/null 2>&1; then
+            echo "$version is already released. Nothing to do."
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          elif [ -z "$UPDATE_KEY" ]; then
+            echo "::warning::Not released: the MERIDIAN_UPDATE_KEY secret is not set."
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Releasing $version."
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  release:
+    needs: check
+    if: needs.check.outputs.new == 'true'
+    runs-on: macos-15 # Apple silicon
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24 # the Node that goes into the app
+      # The data feeds are not tested here; they are live services.
+      - run: node test/server-check.js
+      - name: Build the app
+        run: npm run app
+        env:
+          # Installed copies take only updates signed with this key.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.MERIDIAN_UPDATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          cd app/release
+          gh release create "v$VERSION" Meridian.dmg Meridian.app.tar.gz latest.json \
+            --target "$GITHUB_SHA" --title "Meridian Terminal $VERSION" --generate-notes
